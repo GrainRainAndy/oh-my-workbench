@@ -23,6 +23,7 @@
 - [差异、缺口与 Demo 审阅](product/review.md)
 - [校准 PRD](product/prd.md)
 - [需求决策记录](product/decisions.md)
+- [THU 校园接口调研（网络学堂只读数据面）](product/thu-campus-api-survey.md)
 - [整体架构与生命周期](architecture/overview.md)
 - [插件运行与信任](architecture/plugin-trust.md)
 - [SDK 契约与可运行的插件示例](architecture/sdk.md#在预览包中运行-sdk-示例)
