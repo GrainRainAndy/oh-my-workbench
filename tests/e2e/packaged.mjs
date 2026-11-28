@@ -37,7 +37,7 @@ try{
   let target;
   for(let i=0;i<100&&!target;i++){
     const {targetInfos}=await send('Target.getTargets');
-    target=targetInfos.find(t=>t.type==='page'&&t.url.endsWith('/apps/desktop/dist/index.html'));
+    target=targetInfos.find(t=>t.type==='page'&&(t.url==='omw://app/index.html'||t.url.endsWith('/apps/desktop/dist/index.html')));
     if(!target)await delay(50);
   }
   assert.ok(target,'Packaged renderer did not open');

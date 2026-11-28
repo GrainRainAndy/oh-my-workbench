@@ -59,7 +59,12 @@ async function verify(){
     assert.equal(row.n,legacy?Number.MAX_SAFE_INTEGER:21);
   }finally{reopened.close();}
   await run("document.querySelector('.manage-link').click()");
-  const clickUpgrade="document.getElementById('purpose-fixture.tally').closest('article').querySelector('.plugin-upgrade button').click()";
+  const openDetails=()=>run("document.querySelector('[data-plugin-id=\"fixture.tally\"] .plugin-open').click()");
+  await openDetails();
+  async function clickUpgrade(){
+    await run("document.querySelector('.plugin-detail .plugin-menu').click()");
+    await run("Array.from(document.querySelectorAll('.action-menu button')).find(b=>b.textContent==='升级插件数据…').click()");
+  }
   const {dialog}=require('electron');
   const nativeCancel=legacy&&process.argv.includes('--native-cancel');
   const nativeUpgrade=legacy&&process.argv.includes('--native-upgrade');
@@ -76,13 +81,13 @@ async function verify(){
   };
   async function waitForMessage(text){
     for(let i=0;i<100;i++){
-      if(await run(`document.querySelector('.manager-list [role=status]')?.textContent.includes(${JSON.stringify(text)})`))return;
+      if(await run(`document.querySelector('.plugin-detail [role=status]')?.textContent.includes(${JSON.stringify(text)})`))return;
       await delay(30);
     }
     throw Error('Missing upgrade status '+text);
   }
   const beforeCheck=readFileSync(restoredFile);
-  await run(clickUpgrade);
+  await clickUpgrade();
   await waitForMessage(legacy?'已取消升级':'较新版本');
   assert.equal(prompts,legacy?1:0);
   assert.deepEqual(readFileSync(restoredFile),beforeCheck);
@@ -93,23 +98,22 @@ async function verify(){
     const active=new DatabaseSync(restoredFile);
     try{
       active.exec('UPDATE tally SET count=-1 WHERE id=1');
-      await run(clickUpgrade);
+      await clickUpgrade();
       await waitForMessage('原数据已保留');
       assert.ok(await run(`(()=>{
-        const tools=document.getElementById('purpose-fixture.tally').closest('article').querySelector('.plugin-upgrade'),row=tools.closest('article');
-        const toggle=row.querySelector('[role=switch]').getBoundingClientRect();
-        const info=row.querySelector('.plugin-info').getBoundingClientRect();
-        return toggle.left>=info.right && toggle.right<=innerWidth && toggle.width>=42
-          && tools.getBoundingClientRect().top>=toggle.bottom && row.scrollWidth<=row.clientWidth;
+        const detail=document.querySelector('.plugin-detail'),identity=detail.querySelector('.plugin-detail-identity');
+        const control=identity.querySelector('.plugin-menu').getBoundingClientRect();
+        return control.right<=identity.getBoundingClientRect().right && control.width===29
+          && detail.scrollWidth<=detail.clientWidth;
       })()`));
       assert.equal(active.prepare('SELECT count FROM tally WHERE id=1').get().count,-1);
       assert.equal(join(pluginDirectory(profile,'fixture.tally'),'counter.sqlite'),restoredFile);
-      for(let i=0;i<100&&!await run("document.querySelector('.backup-history summary')?.textContent.includes('3')");i++)await delay(30);
-      assert.equal(await run("document.querySelector('.backup-history summary').textContent"),'备份记录（3）');
+      for(let i=0;i<100&&!await run('(async()=>(await window.backups.list()).length===3)()');i++)await delay(30);
+      assert.equal(await run('(async()=>(await window.backups.list()).length)()'),3);
       let revealed;
       const nativeFinder=process.argv.includes('--native-finder');
       if(!nativeFinder)require('electron').shell.showItemInFolder=path=>{revealed=path;};
-      await run("Array.from(document.querySelectorAll('.manager-list button')).find(b=>b.textContent.includes('显示升级前备份')).click()");
+      await run("Array.from(document.querySelectorAll('.plugin-detail button')).find(b=>b.textContent.includes('显示升级前备份')).click()");
       const latest=await run('(async()=>(await window.backups.list())[0].id)()');
       const expected=join(profile,'backups',latest);
       if(nativeFinder){
@@ -133,7 +137,7 @@ async function verify(){
       active.prepare('UPDATE tally SET count=? WHERE id=1').run(Number.MAX_SAFE_INTEGER);
     }finally{active.close();}
     const reload=once(win.webContents,'did-finish-load');
-    await run(clickUpgrade);
+    await clickUpgrade();
     await reload;
     await verifyView();
     assert.equal(prompts,3);

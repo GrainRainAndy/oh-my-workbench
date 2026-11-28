@@ -1,0 +1,17 @@
+{
+  "name": "omw-plugins",
+  "private": true,
+  "type": "module",
+  "engines": {"node": ">=26"},
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "check": "npm run typecheck && omw-plugin check-all",
+    "test": "node --test"
+  },
+  "devDependencies": {
+    "@omw/plugin-tools": "file:vendor/omw-plugin-tools-2.1.0.tgz",
+    "@types/node": "24.10.0",
+    "@types/react": "19.2.2",
+    "typescript": "5.9.3"
+  }
+}

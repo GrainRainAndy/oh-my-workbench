@@ -47,6 +47,8 @@ const timedScenario=process.argv.includes('--timed');
 const retryScenario=timedScenario||process.argv.includes('--read-retry');
 const jobScenario=process.argv.includes('--job-center');
 const compactScenario=process.argv.includes('--compact-ui');
+const {openInstaller}=await load('packages/host-core/src/installer/registry.cjs');
+const installer=compactScenario?openInstaller({profile,bundled:plugins.bundled,workspaces:repository.list}):null;
 const evidenceDirectory=process.env.WORKBENCH_UI_EVIDENCE;
 if(evidenceDirectory)await mkdir(evidenceDirectory,{recursive:true});
 const releaseExport=Promise.withResolvers();
@@ -99,7 +101,9 @@ function bridge(retryScenario,jobScenario,timedScenario,compactScenario,captureE
     return response.json();
   };
   window.workspaces={list:()=>request('list'),save:input=>request('save',input)};
-  window.plugins={list:()=>request('plugins'),safeMode:async()=>false,setEnabled:(id,enabled)=>request('enable',{id,enabled})};
+  window.plugins={list:()=>request('plugins'),safeMode:async()=>false,setEnabled:(id,enabled)=>request('enable',{id,enabled}),
+    issues:async()=>[],watchIssues:()=>()=>{}};
+  if(compactScenario)window.pluginInstaller={listInstalled:()=>request('installed-plugins'),watchOperations:()=>()=>{}};
   async function until(get){
     for(let attempt=0;attempt<200;attempt++){
       const value=get();if(value)return value;
@@ -191,6 +195,31 @@ function bridge(retryScenario,jobScenario,timedScenario,compactScenario,captureE
       trigger.focus();trigger.click();
       (await button('.return-workspace')).click();
       await until(()=>document.activeElement===trigger);
+      window.backups={list:async()=>[]};
+      const manage=await button('.manage-link');
+      manage.focus();manage.click();
+      for(const id of ['workbench.calendar','workbench.todo','workbench.launcher']){
+        const row=await button('.manager-list [data-plugin-id="'+id+'"]');
+        const registered=(await window.plugins.list()).find(plugin=>plugin.id===id);
+        const version=row.querySelector('.plugin-version')?.textContent;
+        if(!registered?.version||version!==registered.version||!row.querySelector('.plugin-switch'))
+          throw Error('Packaged plugin version or switch is missing for '+id);
+      }
+      if(document.querySelector('.manager .desktop-settings'))throw Error('Desktop settings appeared inside plugin management');
+      const row=await button('[data-plugin-id="workbench.calendar"] .plugin-open');
+      row.focus();row.click();
+      const detail=await button('.plugin-detail[data-plugin-id="workbench.calendar"]');
+      if(!detail.textContent.includes('版本与更新'))throw Error('Packaged plugin version detail is missing');
+      const install=await button('#install-open');
+      if(install.getBoundingClientRect().right>innerWidth)throw Error('Packaged install entry is clipped');
+      install.click();
+      await button('#install-dialog:modal #plugin-asset-url:enabled');
+      await request('compact-key',{key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+      await until(()=>!document.querySelector('#install-dialog[open]')&&document.activeElement===install);
+      (await button('#manager-back')).click();
+      await until(()=>document.activeElement.matches('[data-plugin-id="workbench.calendar"] .plugin-open'));
+      (await button('#manager-back')).click();
+      await until(()=>document.activeElement===manage);
       const [saved]=await window.workspaces.list();
       if(Object.keys(saved.views).length!==0||tools().length!==8)throw Error('Zoom or service navigation changed saved layout');
       await request('done',{compact:true});return;
@@ -234,15 +263,18 @@ function bridge(retryScenario,jobScenario,timedScenario,compactScenario,captureE
       let attempts=0;
       window.desktopPreferences={read:async()=>({tray:true,shortcut:''}),loginStatus:async()=>false,
         async setTray(tray){if(++attempts===1)throw Error('系统设置写入失败');return {tray,shortcut:''};}};
-      (await button('.manage-link')).click();
-      const tray=await button('[aria-label=显示菜单栏图标]');
+      (await button('.settings-link')).click();
+      const tray=await button('.settings-dialog .desktop-settings [aria-label=显示菜单栏图标]');
       tray.click();
-      await until(()=>document.querySelector('.desktop-settings [role=alert]'));
+      await until(()=>document.querySelector('.settings-dialog .desktop-settings [role=alert]'));
       if(tray.getAttribute('aria-checked')!=='true')throw Error('Failed setting changed the visible preference');
       tray.click();
-      await until(()=>tray.getAttribute('aria-checked')==='false'&&document.querySelector('.desktop-settings [role=status]')?.textContent.includes('已保存'));
-      const calendar=await until(()=>Array.from(document.querySelectorAll('.manager-list article')).find(el=>el.querySelector('h2')?.textContent.includes('日程')));
-      await contextAction(calendar,'检查数据升级');
+      await until(()=>tray.getAttribute('aria-checked')==='false'&&document.querySelector('.settings-dialog .desktop-settings [role=status]')?.textContent.includes('已保存'));
+      (await button('.settings-close')).click();
+      (await button('.manage-link')).click();
+      (await button('.manager-list [data-plugin-id="workbench.calendar"] .plugin-open')).click();
+      const calendar=await button('.plugin-detail[data-plugin-id="workbench.calendar"]');
+      await contextAction(calendar,'升级插件数据…');
       await until(()=>upgradeOwner==='workbench.calendar'&&calendar.textContent.includes('已是最新版本'));
       await request('done',{cancelled:true});return;
     }
@@ -1163,6 +1195,13 @@ const server=createServer(async(req,res)=>{
               await send('Input.dispatchKeyEvent',{type,key:'Tab',code:'Tab',windowsVirtualKeyCode:9});
           });
           break;
+        case 'compact-key':
+          assert.ok(compactScenario);
+          await withBrowserPage(async send=>{
+            for(const type of ['keyDown','keyUp'])
+              await send('Input.dispatchKeyEvent',{type,...input,text:type==='keyDown'&&input.key==='Enter'?'\r':''});
+          });
+          break;
         case 'drag':assert.ok(timedScenario);await dragCalendar(input);break;
         case 'list':value=repository.list();break;
         case 'save':value=repository.save(input);break;
@@ -1193,6 +1232,7 @@ const server=createServer(async(req,res)=>{
           break;
         }
         case 'plugins':value=(scannedPlugins??plugins).list();break;
+        case 'installed-plugins':value={...installer.list(),safeMode:false};break;
         case 'done':result.resolve(input);break;
         case 'failure':result.reject(Error(input));break;
         default:throw Error('Unknown bridge method');
@@ -1220,7 +1260,7 @@ try{
   server.listen(0,'127.0.0.1');await once(server,'listening');
   child=spawn(process.env.CHROME_BIN||'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',[
     '--headless','--disable-gpu','--disable-background-networking','--disable-extensions','--no-first-run',
-    ...(evidenceDirectory||timedScenario?['--remote-debugging-port=0']:[]),
+    ...(evidenceDirectory||timedScenario||compactScenario?['--remote-debugging-port=0']:[]),
     '--window-size=1440,900','--user-data-dir='+join(profile,'browser'),'http://127.0.0.1:'+server.address().port+prefix
   ],{stdio:'ignore'});
   closed=once(child,'close');
@@ -1228,7 +1268,7 @@ try{
   const report=await Promise.race([result.promise,closed.then(()=>{throw Error('Browser closed early');})]);
   if(compactScenario){
     assert.deepEqual(report,{compact:true});
-    console.log('660 × 460 viewport: eight panes, both splits, three theme preferences and focus restored.');
+    console.log('660 × 460 viewport: eight panes, theme preferences, packaged plugin metadata, installer entry and focus restored.');
   }else if(jobScenario){
     assert.deepEqual(report,{cancelled:true});
     assert.deepEqual(jobStore.list().map(job=>job.status).sort(),['cancelled','failed','unknown']);
@@ -1251,6 +1291,7 @@ try{
   }
 }finally{
   serviceRuntime.close();
+  installer?.close();
   jobStore?.close();
   clearTimeout(timeout);child?.kill();if(closed)await closed;
   server.closeAllConnections();server.close();scannedPlugins?.close();plugins.close();repository.close();

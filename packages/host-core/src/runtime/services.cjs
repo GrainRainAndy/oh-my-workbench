@@ -9,7 +9,7 @@ function matches(type,value){
   for(const item of value)if(!matches('string',item))return false;
   return Buffer.byteLength(JSON.stringify(value))<=65536;
 }
-function createServices({plugins,fork,notify=()=>{},showNotification=()=>{},idleMs=60_000}){
+function createServices({plugins,fork,notify=()=>{},showNotification=()=>{},onStartupFailure=()=>{},idleMs=60_000}){
   const generations=new Map();
   const failures=new Map();
   const failureWindowMs=10_000;
@@ -38,7 +38,7 @@ function createServices({plugins,fork,notify=()=>{},showNotification=()=>{},idle
     if(existing)return existing;
     if(recentFailures(provider).length>=3)throw new NotDispatched('服务进程反复退出，请稍后重试');
     let child;
-    try{child=fork(provider);}catch{recordFailure(provider);throw new NotDispatched('服务进程未能启动');}
+    try{child=fork(provider);}catch{recordFailure(provider);onStartupFailure(provider);throw new NotDispatched('服务进程未能启动');}
     const pending=new Map();
     const dispatched=new Set();
     let ready,fail,disposeTimeout,exited;
@@ -57,6 +57,7 @@ function createServices({plugins,fork,notify=()=>{},showNotification=()=>{},idle
       if(generations.get(provider)!==generation)return;
       recordFailure(provider);
       stop();
+      onStartupFailure(provider);
     }
     const timer=setTimeout(failed,5000);
     const generation={started,stop,async disable(){

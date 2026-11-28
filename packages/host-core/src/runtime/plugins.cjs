@@ -1,4 +1,4 @@
-const {providersFor}=require('./providers.cjs');
+const {resolveDependencies}=require('./dependencies.cjs');
 const {DatabaseSync}=require('node:sqlite');
 const {readdirSync,readFileSync,realpathSync,statSync}=require('node:fs');
 const {join,dirname}=require('node:path');
@@ -15,6 +15,7 @@ function openPlugins(root, database){
       const manifest=JSON.parse(readFileSync(join(root,entry.name,'manifest.json'),'utf8'));
       if(typeof manifest.id!=='string'||!/^[a-z][a-z0-9.-]*$/.test(manifest.id))throw Error('插件标识无效或重复');
       if(typeof manifest.name!=='string'||!manifest.name.trim()||!Array.isArray(manifest.views))throw Error('插件清单无效');
+      if(manifest.version!==undefined&&(typeof manifest.version!=='string'||!manifest.version.trim()))throw Error('插件版本无效');
       if(manifest.description!==undefined&&typeof manifest.description!=='string')throw Error('插件说明无效');
       if(manifest.backgroundMode!==undefined&&!['resident','on-demand'].includes(manifest.backgroundMode))throw Error('插件后台模式无效');
       if(manifest.activationEvents!==undefined&&(!Array.isArray(manifest.activationEvents)||manifest.activationEvents.some(event=>typeof event!=='string')))throw Error('插件激活事件无效');
@@ -77,44 +78,23 @@ function openPlugins(root, database){
   }
   const db=new DatabaseSync(database);
   db.exec('CREATE TABLE IF NOT EXISTS plugin_settings (id TEXT PRIMARY KEY, enabled INTEGER NOT NULL)');
-  function list(){
+  let external=new Map();
+  function describe(all){
     const disabled=new Set(db.prepare('SELECT id FROM plugin_settings WHERE enabled=0').all().map(row=>row.id));
-    const active=[...manifests.values()].filter(plugin=>!disabled.has(plugin.id));
-    const reasons=new Map();
-    const visiting=new Set();
-    function issue(plugin){
-      if(reasons.has(plugin.id))return reasons.get(plugin.id);
-      if(visiting.has(plugin.id))return '必需服务循环依赖：'+plugin.id;
-      visiting.add(plugin.id);
-      let reason=null;
-      for(const dep of plugin.usesServices??[]){
-        if(dep.optional)continue;
-        const providers=providersFor(active,dep);
-        if(providers.length!==1){
-          reason=(providers.length?'多个提供者：':'缺少必需服务：')+dep.id+' @ '+dep.version;
-          if(!providers.length&&dep.provider){
-            const preferred=manifests.get(dep.provider);
-            if(preferred&&disabled.has(preferred.id))reason+='（指定提供者「'+preferred.name+'」已停用）';
-          }
-          break;
-        }
-        if(providers[0]!==plugin)reason=issue(providers[0]);
-        if(reason)break;
-      }
-      visiting.delete(plugin.id);
-      reasons.set(plugin.id,reason);
-      return reason;
-    }
-    return Array.from(manifests.values(),plugin=>{
-      const enabled=!disabled.has(plugin.id);
-      const dependencyIssue=enabled?issue(plugin):null;
-      return {...plugin,enabled,available:enabled&&!dependencyIssue,dependencyIssue};
+    const installed=Array.from(all.values(),plugin=>({...plugin,enabled:!disabled.has(plugin.id)}));
+    const {resolutions}=resolveDependencies(installed.map(plugin=>plugin.startupIssue?{...plugin,enabled:false}:plugin));
+    return installed.map(({backend,...plugin})=>{
+      const dependencyIssue=plugin.startupIssue||resolutions.get(plugin.id)?.reason||null;
+      return {...plugin,available:plugin.enabled&&!dependencyIssue,dependencyIssue};
     });
   }
-  return {list,migration:id=>migrations.get(id),issues:()=>issues.map(issue=>({...issue})),backend:id=>backends.get(id),setEnabled({id,enabled}){
-    if(!manifests.has(id)||typeof enabled!=='boolean')throw Error('无效的插件设置');
+  return {list:()=>describe(new Map([...manifests,...external])),isEnabled:id=>db.prepare('SELECT enabled FROM plugin_settings WHERE id=?').get(id)?.enabled!==0,bundled:()=>describe(manifests),replaceExternal(descriptors){
+    external=new Map(descriptors.filter(descriptor=>!manifests.has(descriptor.id)||manifests.get(descriptor.id).independentPackage===true).map(descriptor=>[descriptor.id,descriptor]));
+  },migration:id=>external.has(id)?undefined:migrations.get(id),issues:()=>issues.map(issue=>({...issue})),
+  backend:id=>external.has(id)?external.get(id).backend:backends.get(id),setEnabled({id,enabled}){
+    if((!manifests.has(id)&&!external.has(id))||typeof enabled!=='boolean')throw Error('无效的插件设置');
     db.prepare('INSERT INTO plugin_settings VALUES(?,?) ON CONFLICT(id) DO UPDATE SET enabled=excluded.enabled').run(id,Number(enabled));
-    return list();
+    return describe(new Map([...manifests,...external]));
   },close:()=>db.close()};
 }
 module.exports={openPlugins};

@@ -225,3 +225,12 @@ manifest.jobs[].timeoutMs 可指定正整数毫秒数（最大 2147483647）。�
 快捷入口调用 launcher.openView(pluginId, type) 时在当前窗格替换视图。显式传入第三个参数 `'beside'`时在旁边打开。两者复用工作区持久化与视图离开检查。
 
 快捷入口调用 `launcher.choose()` 时，macOS 使用同一面板选择应用或文件夹，返回值的 kind 表示所选类型。传入 app 或 folder 仍可限制选择类型。取消返回 null。
+
+## 2026-11-26 独立包契约提案
+
+当前外部视图仍须随宿主构建收录。[ADR-010](../adr/010-independent-plugin-distribution.md) 提议将 ViewProps、BackendHandler、包 Schema 与构建适配器按版本发布，插件仓库 CI 生成独立包，宿主从安装注册表加载。包格式、hostApi、uiRuntime、配置/状态及数据版本分别管理，PI-T00 验证后冻结。这一提案尚未形成可调用的安装接口。
+
+
+### 第一方插件独立版本
+
+宿主 API 1.1 可在用户确认后切换到随包清单明确允许的同 ID 独立版本。窗格配置和插件数据仍按稳定 ID 读取。快捷入口使用公开的 `ViewProps.launcher` 与 `launcher.desktop` 能力，宿主仅对具有随包桌面授权声明的同一身份传递该能力。安装包和发布源码不带用户配置或记录。

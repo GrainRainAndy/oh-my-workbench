@@ -2,6 +2,14 @@
 
 2026-11-24 · 已实施，原生验收待安排。面向 Electron、React 与本地插件宿主。首个验收场景是重开已有工作区，在快捷入口旁打开日程，调宽窗格浏览五天安排，再在独立待办窗格连续录入两项。整个过程应保留原布局身份、插件数据、草稿保护与后台任务。
 
+## 插件管理页 redesign（2026-11-28）
+
+用户已逐轮确认[插件管理交互稿](../demos/plugin-redesign/plugin-manager.html)：所有插件共用名称、版本、开关和对象菜单；点击打开作者简介与版本详情；安装入口移至右上角并采用可恢复的任务弹窗；版本更新归属插件详情；页内不再重复桌面设置。完整规则见[设计规范](../superpowers/specs/2026-11-28-plugin-manager-redesign-design.md)，产品源码任务见[实施计划](../superpowers/plans/2026-11-28-plugin-manager-redesign.md)。
+
+本地产品包 `dhpJXn` 已实现上述流程。版本来自清单和安装记录，回退、卸载与待生效操作从对应详情进入。数据升级继续调用既有数据库升级。关闭安装弹窗会保留地址和任务，明确确认后才取消，结果未知时只核对。工作台备份保留恢复预检及失败重试。
+
+全局桌面设置继续由侧栏打开。宿主已提供可选插件设置壳，现有插件尚无设置贡献。安装沿用主进程的原生确认授权。真实更新检查和公开设置贡献契约待评审，原生验收待独立图形会话。[产品验证记录](../qa/evidence/runtime-progress.md#插件管理页-redesign)。
+
 ## macOS 图标与快捷入口空状态
 
 应用图标在白底上用深蓝、雾蓝和暖琥珀色表现三窗格。应用内左上角使用同一图形的 64 px 输出。菜单栏用相同窗格轮廓的单色模板图像，由 macOS 随菜单栏外观着色。资源由 `swift scripts/render-macos-icons.swift <输出目录>` 导出。用 `iconutil -c icns <输出目录>/Workbench.iconset` 生成应用图标，更新 `apps/desktop/assets/` 下的系统图标以及 `apps/desktop/src/WorkbenchBrand.png`。[白底配色验收](../qa/evidence/runtime-progress.md#应用图标白底配色) · [侧栏品牌图标验收](../qa/evidence/runtime-progress.md#同步侧栏品牌图标)

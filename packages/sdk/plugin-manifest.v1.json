@@ -1,0 +1,96 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "OhMyWorkbench independent plugin manifest v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "packageFormat", "id", "name", "version", "publisher", "hostApi", "platforms", "entrypoints", "views"],
+  "properties": {
+    "schemaVersion": {"const": 1},
+    "packageFormat": {"const": 1},
+    "id": {"type": "string", "maxLength": 120, "pattern": "^[a-z][a-z0-9-]*(?:\\.[a-z][a-z0-9-]*)+$"},
+    "name": {"$ref": "#/definitions/label"},
+    "description": {"type": "string", "maxLength": 2000},
+    "version": {"$ref": "#/definitions/identifier"},
+    "publisher": {"$ref": "#/definitions/identifier"},
+    "hostApi": {"$ref": "#/definitions/range"},
+    "uiRuntime": {"$ref": "#/definitions/range"},
+    "platforms": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"const": "darwin/arm64"}},
+    "entrypoints": {
+      "type": "object", "minProperties": 1, "additionalProperties": false,
+      "properties": {
+        "view": {"$ref": "#/definitions/path"},
+        "backend": {"$ref": "#/definitions/path"},
+        "migrate": {"$ref": "#/definitions/path"}
+      }
+    },
+    "styles": {"$ref": "#/definitions/paths"},
+    "uiResources": {"$ref": "#/definitions/paths"},
+    "views": {
+      "type": "array", "maxItems": 64,
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["type", "title"],
+        "properties": {
+          "type": {"$ref": "#/definitions/identifier"}, "title": {"$ref": "#/definitions/label"},
+          "description": {"type": "string", "maxLength": 2000}, "icon": {"$ref": "#/definitions/identifier"},
+          "starter": {"type": "boolean"}, "configVersion": {"$ref": "#/definitions/revision"},
+          "stateVersion": {"$ref": "#/definitions/revision"}
+        }
+      }
+    },
+    "services": {
+      "type": "array", "maxItems": 128,
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["id", "version", "methods"],
+        "properties": {
+          "id": {"$ref": "#/definitions/identifier"}, "version": {"$ref": "#/definitions/identifier"},
+          "methods": {
+            "type": "object", "minProperties": 1, "maxProperties": 128,
+            "propertyNames": {"$ref": "#/definitions/identifier"},
+            "additionalProperties": {
+              "type": "object", "additionalProperties": false, "required": ["input", "output"],
+              "properties": {"input": {"enum": ["string", "string[]"]}, "output": {"enum": ["string", "string[]"]}, "invalidates": {"type": "boolean"}}
+            }
+          }
+        }
+      }
+    },
+    "usesServices": {
+      "type": "array", "maxItems": 128,
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["id", "version"],
+        "properties": {
+          "id": {"$ref": "#/definitions/identifier"}, "version": {"$ref": "#/definitions/identifier"},
+          "provider": {"$ref": "#/definitions/identifier"}, "optional": {"type": "boolean"}
+        }
+      }
+    },
+    "jobs": {
+      "type": "array", "maxItems": 128,
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["type", "title", "service", "version", "method"],
+        "properties": {
+          "type": {"$ref": "#/definitions/identifier"}, "title": {"$ref": "#/definitions/label"},
+          "service": {"$ref": "#/definitions/identifier"}, "version": {"$ref": "#/definitions/identifier"},
+          "method": {"$ref": "#/definitions/identifier"}, "cancellable": {"type": "boolean"},
+          "timeoutMs": {"$ref": "#/definitions/revision"}
+        }
+      }
+    },
+    "backgroundMode": {"enum": ["on-demand", "resident"]},
+    "activationEvents": {"type": "array", "maxItems": 1, "items": {"const": "onAppStart"}},
+    "requestedCapabilities": {
+      "type": "array", "uniqueItems": true,
+      "items": {"enum": ["services.call", "services.selectFile", "jobs.submit", "jobs.submitFile", "notifications.show", "launcher.desktop"]}
+    },
+    "databaseVersion": {"$ref": "#/definitions/revision"},
+    "backupDatabase": {"type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+\\.sqlite$"}
+  },
+  "definitions": {
+    "label": {"type": "string", "minLength": 1, "maxLength": 120},
+    "identifier": {"type": "string", "maxLength": 120, "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]*$"},
+    "range": {"type": "string", "minLength": 1, "maxLength": 160},
+    "revision": {"type": "integer", "minimum": 1, "maximum": 2147483647},
+    "path": {"type": "string", "minLength": 1, "maxLength": 240},
+    "paths": {"type": "array", "maxItems": 5000, "uniqueItems": true, "items": {"$ref": "#/definitions/path"}}
+  }
+}

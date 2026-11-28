@@ -1,5 +1,5 @@
 {
-  "id":"workbench.calendar","name":"日程","description":"管理本地日程。关闭窗口后，后台继续检查已设置的提醒。","notifications":true,"backgroundMode":"resident","activationEvents":["onAppStart"],
+  "id":"workbench.calendar","version":"1.0.0","publisher":"GrainRainAndy","independentPackage":true,"name":"日程","description":"管理本地日程。关闭窗口后，后台继续检查已设置的提醒。","notifications":true,"backgroundMode":"resident","activationEvents":["onAppStart"],
   "databaseVersion":6,
   "backupDatabase":"calendar.sqlite",
   "views":[{"type":"agenda","title":"日程","icon":"calendar","configVersion":1,"stateVersion":1}],

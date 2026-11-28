@@ -1,5 +1,5 @@
 {
-  "id": "workbench.launcher",
+  "id": "workbench.launcher","version":"1.0.0","publisher":"GrainRainAndy","independentPackage":true,
   "name": "快捷入口",
   "description": "打开插件、常用应用和文件夹。",
   "desktopLauncher": 1,

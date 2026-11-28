@@ -2,6 +2,7 @@ const {DatabaseSync}=require('node:sqlite');
 const {createHash,randomUUID}=require('node:crypto');
 const {openSync,readSync,closeSync,mkdirSync,readFileSync,writeFileSync,renameSync,rmSync,existsSync,copyFileSync,readdirSync,realpathSync}=require('node:fs');
 const {join,dirname}=require('node:path');
+const {syncPath,syncTree}=require('../installer/durability.cjs');
 
 const databases=['workspaces.sqlite','plugins.sqlite','jobs.sqlite'];
 function digest(path){
@@ -45,13 +46,13 @@ function checkDatabase(path,sha256){
 }
 function verifySnapshot(directory){
   const manifest=JSON.parse(readFileSync(join(directory,'manifest.json'),'utf8'));
-  if(![1,2].includes(manifest.version)||manifest.files?.length!==databases.length)throw Error('备份格式无效');
+  if(![1,2,3].includes(manifest.version)||manifest.files?.length!==databases.length)throw Error('备份格式无效');
   databases.forEach((name,index)=>{
     const file=manifest.files[index];
     if(file.name!==name)throw Error('备份文件名无效');
     checkDatabase(join(directory,name),file.sha256);
   });
-  if(manifest.version===2){
+  if(manifest.version>=2){
     if(!Array.isArray(manifest.plugins))throw Error('插件备份清单无效');
     const owners=new Set();
     for(const entry of manifest.plugins){
@@ -61,12 +62,23 @@ function verifySnapshot(directory){
       if(entry.sha256!==null)checkDatabase(join(directory,path),entry.sha256);
     }
   }
+  if(manifest.version===3)validateCodeReferences(manifest.pluginCode);
   return manifest;
+}
+function validateCodeReferences(entries){
+  if(!Array.isArray(entries)||entries.length>5000)throw Error('备份插件版本记录无效');
+  const seen=new Set();
+  for(const entry of entries){
+    if(!entry||typeof entry.id!=='string'||entry.id.length>120||!/^[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)+$/.test(entry.id)||
+      typeof entry.version!=='string'||entry.version.length>120||!/^[0-9A-Za-z.+-]+$/.test(entry.version)||
+      typeof entry.digest!=='string'||!/^[a-f0-9]{64}$/.test(entry.digest)||seen.has(entry.id))throw Error('备份插件版本记录无效');
+    seen.add(entry.id);
+  }
 }
 
 // All three host stores have a single writer in the main process. Keep this
 // section synchronous so no job completion or workspace save can interleave.
-function createSnapshot(profile,source=activeDirectory(profile),declarations=[]){
+function createSnapshot(profile,source=activeDirectory(profile),declarations=[],{pluginCode,locate=owner=>pluginDirectory(profile,owner)}={}){
   const root=join(profile,'backups');
   mkdirSync(root,{recursive:true,mode:0o700});
   const manifest={version:1,id:randomUUID(),createdAt:new Date().toISOString(),files:[]};
@@ -80,11 +92,12 @@ function createSnapshot(profile,source=activeDirectory(profile),declarations=[])
       try{db.prepare('VACUUM INTO ?').run(dest);}finally{db.close();}
       manifest.files.push({name,sha256:digest(dest)});
     }
-    if(declarations.length){
-      manifest.version=2;
+    if(declarations.length||pluginCode!==undefined){
+      manifest.version=pluginCode===undefined?2:3;
+      if(pluginCode!==undefined)manifest.pluginCode=pluginCode;
       manifest.plugins=declarations.map(entry=>{
         const relative=privatePath(entry);
-        const original=join(pluginDirectory(profile,entry.owner),entry.name);
+        const original=join(locate(entry.owner),entry.name);
         if(!existsSync(original))return {...entry,sha256:null};
         if(realpathSync(original)!==join(realpathSync(profile),original.slice(profile.length+1)))throw Error('插件备份路径无效');
         const destination=join(staging,relative);
@@ -96,7 +109,9 @@ function createSnapshot(profile,source=activeDirectory(profile),declarations=[])
     }
     writeFileSync(join(staging,'manifest.json'),JSON.stringify(manifest,null,2),{mode:0o600});
     verifySnapshot(staging);
+    syncTree(staging);
     renameSync(staging,join(root,manifest.id));
+    syncPath(root);
     return {id:manifest.id,createdAt:manifest.createdAt};
   }finally{rmSync(staging,{force:true,recursive:true});}
 }
@@ -116,12 +131,13 @@ function listSnapshots(profile){
   return readdirSync(root).filter(isId).flatMap(id=>{
     try{
       const m=JSON.parse(readFileSync(join(root,id,'manifest.json'),'utf8'));
-      if(m.id!==id||typeof m.createdAt!=='string'||![1,2].includes(m.version))return [];
+      if(m.id!==id||typeof m.createdAt!=='string'||![1,2,3].includes(m.version))return [];
+      if(m.version===3)validateCodeReferences(m.pluginCode);
       const plugins=(m.version===1?[]:m.plugins).map(entry=>{
         privatePath(entry);
         return {owner:entry.owner,hasDatabase:entry.sha256!==null};
       });
-      return [{id,createdAt:m.createdAt,plugins}];
+      return [{id,createdAt:m.createdAt,plugins,...(m.version===3?{pluginCode:m.pluginCode}: {})}];
     }catch{return [];}
   }).sort((a,b)=>b.createdAt.localeCompare(a.createdAt));
 }
@@ -171,7 +187,7 @@ function prepareRestore(profile,id,upgrade){
     writeFileSync(marker,next,{flag:'wx',mode:0o600});
     for(const name of [...databases,'manifest.json'])copyFileSync(join(source,name),join(directory,name));
     const locations=pluginMap(activeDirectory(profile));
-    for(const entry of manifest.version===2?manifest.plugins:[]){
+    for(const entry of manifest.version>=2?manifest.plugins:[]){
       const relative=privatePath(entry);
       const destination=join(directory,relative);
       mkdirSync(dirname(destination),{recursive:true,mode:0o700});
@@ -182,7 +198,7 @@ function prepareRestore(profile,id,upgrade){
     verifySnapshot(directory);
     rmSync(join(directory,'manifest.json'));
     let committed=false;
-    return {directory,discard(){
+    return {id:next,directory,pluginCode:manifest.pluginCode,owners:manifest.plugins?.map(entry=>entry.owner)??[],discard(){
       if(!committed)rmSync(directory,{recursive:true,force:true});
     },commit(){
       if(committed)return;
@@ -191,10 +207,15 @@ function prepareRestore(profile,id,upgrade){
       const pointer=join(profile,'.active-'+next);
       try{
         writeFileSync(pointer,JSON.stringify({id:next}),{flag:'wx',mode:0o600});
+        syncTree(directory);
+        syncPath(dirname(directory));
+        syncPath(pointer);
         // From here on, retain the complete copy even if activation is interrupted.
         rmSync(marker,{force:true});
+        syncPath(directory);
         renameSync(pointer,join(profile,'active-store.json'));
         committed=true;
+        syncPath(profile);
       }finally{rmSync(pointer,{force:true});}
     }};
   }catch(error){rmSync(directory,{recursive:true,force:true});throw error;}

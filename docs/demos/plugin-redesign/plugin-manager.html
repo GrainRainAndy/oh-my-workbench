@@ -1,0 +1,431 @@
+<!doctype html>
+<html lang="zh-CN" data-appearance="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>插件管理 · Oh My Workbench 设计稿</title>
+<style>
+:root{
+  color-scheme:light dark;
+  --text:light-dark(#232529,#ededf0);--muted:light-dark(#595e68,#b0b0b7);--tertiary:light-dark(#747984,#a1a1aa);
+  --canvas:light-dark(#f0f1f4,#1c1c1e);--sidebar:light-dark(#f6f6f8,#232325);--surface:light-dark(#fff,#2b2b2e);
+  --subtle:light-dark(#f6f6f8,#323236);--neutral:light-dark(#ededf0,#3a3a3e);--hover:light-dark(#e7e8ec,#404046);
+  --line:light-dark(rgb(60 60 67 / 13%),rgb(235 235 245 / 15%));--line-strong:light-dark(rgb(60 60 67 / 22%),rgb(235 235 245 / 26%));
+  --selection:light-dark(rgb(18 101 188 / 11%),rgb(120 181 255 / 17%));--accent-text:light-dark(#1265bc,#85bcff);--accent:#1265bc;
+  --on-accent:#fff;--red:light-dark(#d53c35,#ff9088);--red-soft:light-dark(#fbece9,#493133);--yellow:light-dark(#8b6500,#f5d483);
+  --yellow-soft:light-dark(#fff2c4,#463923);--blue-soft:light-dark(#e6f0fb,#293e54);--green:light-dark(#248a3d,#65c466);
+  --danger:light-dark(#b52d26,#ffa49e);--danger-soft:light-dark(#fbece9,#493133);--warning:light-dark(#fff4da,#453923);
+  --shadow:0 18px 55px rgb(0 0 0 / 20%),0 2px 8px rgb(0 0 0 / 8%);--ease:cubic-bezier(.23,1,.32,1);
+  font:14px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Helvetica Neue",sans-serif;
+  color:var(--text);background:var(--canvas);font-synthesis:none;
+}
+:root[data-appearance="light"]{color-scheme:light}:root[data-appearance="dark"]{color-scheme:dark}
+*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0}svg{fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round}button,input{font:inherit;color:inherit}button{cursor:pointer;border:0;background:none;border-radius:7px}button:disabled{cursor:default;opacity:.48}button,input{ -webkit-tap-highlight-color:transparent }
+button:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid color-mix(in srgb,var(--accent-text) 65%,transparent);outline-offset:2px}
+button{transition:background-color 120ms ease,color 120ms ease,transform 120ms var(--ease)}button:not(:disabled):active{transform:scale(.975)}
+.review-bar{height:46px;display:flex;align-items:center;gap:16px;padding:0 16px;border-bottom:1px solid var(--line);background:var(--sidebar);font-size:12px;color:var(--muted)}
+.review-bar strong{font-size:12px;color:var(--text);font-weight:600;margin-right:8px}.review-bar .review-title{margin-right:auto;white-space:nowrap}.review-controls{display:flex;align-items:center;gap:10px;min-width:0}
+.review-segment{display:flex;padding:2px;background:var(--neutral);border-radius:7px;gap:1px}.review-segment button{padding:3px 9px;font-size:11px;color:var(--muted);border-radius:5px}.review-segment button[aria-pressed="true"]{background:var(--surface);color:var(--text);box-shadow:0 1px 2px rgb(0 0 0 / 10%)}
+.review-controls select{border:1px solid var(--line);border-radius:6px;background:var(--surface);padding:4px 24px 4px 7px;font-size:11px;max-width:140px}
+.app{height:calc(100dvh - 46px);display:grid;grid-template-columns:216px minmax(0,1fr);overflow:hidden}.app[data-sidebar-hidden]{grid-template-columns:minmax(0,1fr)}
+.sidebar{position:relative;display:flex;flex-direction:column;min-height:0;padding:46px 11px 12px;background:var(--sidebar);border-right:1px solid var(--line);overflow:hidden}.sidebar[hidden]{display:none}
+.traffic{position:absolute;top:15px;left:15px;display:flex;gap:8px}.traffic i{width:11px;height:11px;border-radius:50%;background:#ff5f57}.traffic i:nth-child(2){background:#febc2e}.traffic i:nth-child(3){background:#28c840}
+.sidebar-toggle{position:absolute;z-index:3;top:9px;left:82px;width:32px;height:27px;display:grid;place-items:center;color:var(--muted)}.sidebar-toggle:hover{background:var(--neutral);color:var(--text)}.sidebar-toggle svg{width:16px;height:16px}.app[data-sidebar-hidden] .sidebar-toggle{left:82px;background:var(--neutral)}
+.brand{display:flex;align-items:center;gap:9px;padding:6px 9px 23px;font-size:15px;font-weight:670;letter-spacing:-.02em}.brand-mark{width:32px;height:32px;display:grid;grid-template-columns:1fr 1.25fr;grid-template-rows:1fr 1fr;gap:3px;padding:5px;border-radius:8px;background:#fff;box-shadow:0 1px 3px rgb(31 42 58 / 12%)}.brand-mark i{background:#176cb6;border-radius:2px}.brand-mark i:first-child{grid-row:span 2}.brand-mark i:nth-child(2){background:#87b7df}.brand-mark i:nth-child(3){background:#e7b74f}
+.side-label{display:flex;align-items:center;justify-content:space-between;min-height:28px;padding:0 8px;color:var(--muted);font-size:11px;font-weight:600}.side-label button{display:grid;place-items:center;width:24px;height:24px;padding:0}.side-label svg{width:14px;height:14px}.side-label button:hover{background:var(--neutral)}
+.workspaces{display:grid;gap:2px;margin:0 0 16px;padding:0;list-style:none}.workspaces button,.service-button{display:flex;align-items:center;gap:9px;width:100%;min-height:35px;padding:6px 9px;text-align:left;color:var(--text);font-size:13px;border-radius:7px}.workspaces button:hover,.service-button:hover{background:var(--neutral)}.workspaces svg,.service-button svg{width:16px;height:16px;flex:none;color:var(--muted)}.workspaces span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sidebar-footer{margin-top:auto;padding-top:24px}.services{display:grid;gap:2px;padding-top:10px;border-top:1px solid var(--line)}.service-button[aria-pressed="true"]{background:var(--neutral);font-weight:580}.local-status{display:flex;align-items:center;gap:7px;padding:13px 9px 0;color:var(--muted);font-size:11px}.local-status i{width:6px;height:6px;border-radius:50%;background:#28a745}
+.main{position:relative;min-width:0;min-height:0;overflow:auto;scrollbar-width:thin;scroll-padding-top:76px;background:var(--canvas)}.drag-region{height:32px}.manager{width:min(100% - 32px,768px);margin:0 auto;padding:0 0 44px}.manager-header{position:sticky;z-index:5;top:0;display:flex;align-items:center;gap:12px;min-height:66px;padding:8px 0 10px;background:color-mix(in srgb,var(--canvas) 88%,transparent);backdrop-filter:blur(18px) saturate(150%)}
+.manager-header::after{content:"";position:absolute;inset:auto 0 -10px;height:10px;pointer-events:none;background:linear-gradient(var(--canvas),transparent);opacity:.45}.back-button{display:grid;place-items:center;flex:none;width:30px;height:30px;padding:0;color:var(--muted);border-radius:7px}.back-button:hover{background:var(--neutral);color:var(--text)}.back-button:active{background:var(--hover)}.back-button svg{width:17px;height:17px;stroke-width:1.8}.page-title{min-width:0}.page-title h1{margin:0;font-size:24px;line-height:1.2;font-weight:680;letter-spacing:-.035em}.page-title p{margin:3px 0 0;color:var(--muted);font-size:11px;font-variant-numeric:tabular-nums}
+.safe-mode{display:flex;align-items:flex-start;gap:10px;margin:2px 0 20px;padding:11px 13px;border:1px solid color-mix(in srgb,var(--yellow) 18%,transparent);border-radius:10px;background:var(--warning);font-size:12px}.safe-mode svg{flex:none;width:16px;height:16px;margin-top:1px;color:var(--yellow)}.safe-mode strong{display:block;font-size:12px}.safe-mode p{margin:2px 0 0;color:var(--muted)}
+.manager-section{margin:0 0 24px;scroll-margin-top:74px}.section-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:28px;padding:0 4px 7px}.section-heading h2{margin:0;font-size:13px;line-height:1.35;font-weight:650;letter-spacing:-.01em}.section-heading p{margin:2px 0 0;color:var(--muted);font-size:11px}.section-heading .section-action{flex:none}
+.group{overflow:hidden;border:1px solid var(--line);border-radius:14px;background:var(--surface);box-shadow:0 1px 2px rgb(32 40 50 / 3%)}.row{position:relative;display:flex;align-items:center;gap:12px;min-width:0;min-height:66px;padding:11px 14px}.row+.row{border-top:1px solid var(--line)}.row+.row::before{content:"";position:absolute;top:-1px;left:66px;right:0;height:1px;background:var(--surface)}.row-main{flex:1;min-width:0}.row-title{display:flex;align-items:center;gap:7px;min-width:0}.row-title h3,.row-title strong{min-width:0;margin:0;font-size:14px;line-height:1.35;font-weight:590;overflow-wrap:anywhere}.row-description{margin:3px 0 0;color:var(--muted);font-size:12px;line-height:1.45;overflow-wrap:anywhere}.row-description:empty{display:none}
+.plugin-icon{display:grid;place-items:center;flex:none;width:40px;height:40px;border-radius:11px;background:var(--neutral);color:var(--accent-text)}.plugin-icon svg{width:21px;height:21px}.plugin-icon[data-tone="calendar"]{background:var(--red-soft);color:var(--red)}.plugin-icon[data-tone="todo"]{background:var(--blue-soft);color:var(--accent-text)}.plugin-icon[data-tone="launcher"]{background:var(--yellow-soft);color:var(--yellow)}
+.plugin-row{min-height:62px;padding-block:9px}.plugin-open{display:flex;align-items:center;gap:12px;flex:1;min-width:0;padding:0;text-align:left;border-radius:8px}.plugin-open:hover .plugin-name{color:var(--accent-text)}.plugin-identity{flex:1;min-width:0}.plugin-name{display:flex;align-items:center;gap:6px;margin:0;font-size:14px;line-height:1.35;font-weight:590;overflow-wrap:anywhere}.plugin-name svg{width:14px;height:14px;flex:none;color:var(--danger)}.plugin-version{display:block;margin-top:2px;color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
+.detail-hero{display:flex;align-items:center;gap:16px;margin:4px 0 24px}.detail-hero>.plugin-icon{width:56px;height:56px;border-radius:15px}.detail-hero>.plugin-icon svg{width:29px;height:29px}.detail-identity{flex:1;min-width:0}.detail-identity h2{margin:0;font-size:22px;line-height:1.25;letter-spacing:-.025em;overflow-wrap:anywhere}.detail-identity p{margin:3px 0 0;color:var(--muted);font-size:13px;font-variant-numeric:tabular-nums}.detail-copy{padding:16px}.detail-copy p{margin:0;font-size:14px;line-height:1.7;overflow-wrap:anywhere;white-space:pre-line}.detail-fact{min-height:45px;padding-block:10px}.detail-fact .row-main{flex:0 1 auto}.detail-fact .detail-fact-value{margin-left:auto;color:var(--muted);font-size:13px;text-align:right;overflow-wrap:anywhere}.detail-alert{margin-bottom:20px}.plugin-setting-field{display:flex;align-items:center;gap:16px;padding:13px 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line);font-size:13px}.plugin-setting-field span{flex:1}
+.row-controls{display:flex;align-items:center;gap:6px;flex:none;margin-left:auto}.icon-button{display:grid;place-items:center;width:29px;height:29px;padding:0;color:var(--muted)}.icon-button:hover{background:var(--neutral);color:var(--text)}.icon-button svg{width:17px;height:17px}.switch{position:relative;display:flex;align-items:center;width:40px;height:24px;padding:2px;border-radius:999px;background:var(--tertiary);transition:background-color 140ms ease}.switch::before{content:"";position:absolute;inset:-7px -4px}.switch i{display:block;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgb(0 0 0 / 22%);transform:translateX(0);transition:transform 160ms var(--ease)}.switch[aria-checked="true"]{justify-content:flex-end;background:var(--accent)}.switch[aria-checked="true"] i{transform:translateX(0)}
+.inline-status{display:flex;align-items:center;gap:5px;margin-top:5px;color:var(--muted);font-size:11px}.inline-status svg{width:12px;height:12px;flex:none}.status-dot{width:6px;height:6px;flex:none;border-radius:50%;background:var(--green)}.status-dot.paused{background:var(--tertiary)}.status-dot.pending{background:var(--yellow)}.row-note{margin:8px 0 0;padding:8px 10px;border-radius:7px;background:var(--subtle);color:var(--muted);font-size:11px}.row-note.error{background:var(--danger-soft);color:var(--danger)}.row-note button{padding:0;color:var(--accent-text);text-decoration:underline;text-underline-offset:2px}.badge{flex:none;padding:1px 6px;border-radius:5px;background:var(--warning);color:var(--yellow);font-size:10px;font-weight:600}
+.primary-button,.secondary-button,.text-button{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:29px;padding:5px 11px;font-size:12px;font-weight:570;white-space:nowrap}.primary-button{background:var(--accent);color:var(--on-accent);box-shadow:0 1px 2px rgb(18 101 188 / 20%)}.primary-button:hover{background:color-mix(in srgb,var(--accent) 90%,#000)}.secondary-button{border:1px solid var(--line);background:var(--surface);box-shadow:0 1px 1px rgb(0 0 0 / 3%)}.secondary-button:hover{background:var(--subtle)}.text-button{color:var(--accent-text)}.text-button:hover{background:var(--selection)}.danger-text{color:var(--danger)}.danger-fill{background:var(--danger);color:light-dark(#fff,#2b1b1c)}.button-icon svg{width:14px;height:14px}
+.disclosure-button svg{width:14px;height:14px;transition:transform 160ms var(--ease)}.disclosure-button[aria-expanded="true"] svg{transform:rotate(90deg)}.install-panel{border-top:1px solid var(--line);background:var(--subtle)}body[data-input="pointer"] .install-panel[data-open]{animation:panel-in 160ms var(--ease)}
+.install-intro{padding:14px}.install-intro>p{margin:0 0 12px;color:var(--muted);font-size:12px;max-width:58ch}.install-methods{display:grid;grid-template-columns:1fr 1fr;gap:10px}.method{padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--surface)}.method h3{display:flex;align-items:center;gap:7px;margin:0 0 10px;font-size:12px;font-weight:600}.method h3 svg{width:15px;height:15px;color:var(--muted)}.method p{margin:4px 0 10px;color:var(--muted);font-size:11px}.method .secondary-button{width:100%}.url-form{display:flex;gap:6px}.url-form label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.url-form input{min-width:0;width:100%;height:29px;padding:5px 8px;border:1px solid var(--line-strong);border-radius:6px;background:var(--surface);font-size:11px}.url-form .primary-button{flex:none}.form-hint{margin:7px 0 0!important;font-size:10px!important}.install-panel:first-child{border-top:0}.subgroup:first-child{border-top:0}
+.subgroup{border-top:1px solid var(--line)}.subgroup-title{margin:0;padding:12px 14px 4px;color:var(--muted);font-size:11px;font-weight:600}.operation-row{align-items:flex-start;min-height:60px}.operation-row .plugin-icon{width:30px;height:30px;border-radius:8px;margin-top:1px}.operation-row .plugin-icon svg{width:16px;height:16px}.operation-row .row-title strong{font-size:12px}.operation-row .row-description{font-size:11px}.operation-actions{display:flex;align-items:center;justify-content:flex-end;gap:5px;flex-wrap:wrap}.operation-row progress{display:block;width:100%;height:5px;margin-top:7px;accent-color:var(--accent)}
+.restart-banner{display:flex;align-items:center;gap:12px;margin-top:12px;padding:11px 12px;border:1px solid color-mix(in srgb,var(--yellow) 18%,transparent);border-radius:10px;background:var(--warning)}.restart-banner>svg{flex:none;width:18px;height:18px;color:var(--yellow)}.restart-banner .row-main{font-size:12px}.restart-banner p{margin:2px 0 0;color:var(--muted);font-size:11px}
+.settings-row{min-height:48px;padding-block:9px}.settings-row .row-title{font-size:13px}.settings-row .row-description{font-size:11px}.setting-symbol{display:grid;place-items:center;flex:none;width:28px;height:28px;border-radius:8px;background:var(--subtle);color:var(--muted)}.setting-symbol svg{width:16px;height:16px}.shortcut-button{min-width:84px;font-variant-numeric:tabular-nums}.shortcut-group{display:flex;align-items:center;gap:3px}.shortcut-group .text-button{font-size:11px;padding-inline:7px}
+.backup-list summary{display:flex;align-items:center;gap:8px;min-height:43px;padding:10px 14px;cursor:pointer;list-style:none;color:var(--accent-text);font-size:12px}.backup-list summary::-webkit-details-marker{display:none}.backup-list summary svg{width:14px;height:14px;transition:transform 160ms var(--ease)}.backup-list[open] summary svg{transform:rotate(90deg)}.backup-list summary span{margin-left:auto;color:var(--muted);font-size:11px;font-variant-numeric:tabular-nums}.backup-history{border-top:1px solid var(--line)}.backup-history .row{min-height:45px;padding-block:8px}.backup-history time{color:var(--muted);font-size:11px;font-variant-numeric:tabular-nums}.backup-history .row-main strong{font-size:12px;font-weight:500}.receipt{display:flex;align-items:center;gap:7px;margin:10px 4px 0;color:var(--green);font-size:11px}.receipt svg{width:14px;height:14px}
+.diagnostic-card{display:flex;align-items:flex-start;gap:10px;padding:12px 14px;border:1px solid color-mix(in srgb,var(--danger) 18%,transparent);border-radius:12px;background:var(--danger-soft)}.diagnostic-card>svg{flex:none;width:17px;height:17px;color:var(--danger);margin-top:1px}.diagnostic-card h3{margin:0;color:var(--danger);font-size:12px}.diagnostic-card p{margin:3px 0 0;color:var(--muted);font-size:11px;overflow-wrap:anywhere}.diagnostic-card+.diagnostic-card{margin-top:8px}
+.empty-state{display:grid;justify-items:center;padding:28px 20px;text-align:center}.empty-state .plugin-icon{margin-bottom:10px}.empty-state h3{margin:0;font-size:14px}.empty-state p{margin:5px 0 12px;color:var(--muted);font-size:12px}
+dialog{color:var(--text);background:var(--surface);border:1px solid var(--line-strong);padding:0;box-shadow:var(--shadow)}dialog::backdrop{background:rgb(0 0 0 / 24%);backdrop-filter:blur(2px)}body[data-input="pointer"] dialog[open]{animation:dialog-in 220ms var(--ease)}
+.confirm-dialog{width:min(410px,calc(100vw - 32px));max-height:min(680px,calc(100dvh - 48px));margin:auto;border-radius:14px;overflow:auto;padding:22px}.dialog-symbol{display:grid;place-items:center;width:38px;height:38px;margin-bottom:12px;border-radius:11px;background:var(--blue-soft);color:var(--accent-text)}.dialog-symbol.warning{background:var(--warning);color:var(--yellow)}.dialog-symbol svg{width:20px;height:20px}.confirm-dialog h2{margin:0 0 8px;font-size:19px;line-height:1.3;letter-spacing:-.025em}.confirm-dialog>p{margin:0 0 12px;color:var(--muted);font-size:12px}.dialog-details{margin:14px 0;padding:0;list-style:none;border-top:1px solid var(--line)}.dialog-details li{padding:9px 0;border-bottom:1px solid var(--line);font-size:12px}.dialog-details strong{display:block;font-weight:590}.dialog-details span{color:var(--muted);font-size:11px}.dialog-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:18px}.dialog-actions button{min-width:72px}.action-menu{position:fixed;inset:auto;margin:0;width:max-content;min-width:190px;padding:5px;border-radius:10px;background:color-mix(in srgb,var(--surface) 94%,transparent);backdrop-filter:blur(22px) saturate(160%)}.action-menu::backdrop{background:transparent}body[data-input="pointer"] .action-menu[open]{animation:menu-in 160ms var(--ease)}.action-menu button{display:block;width:100%;min-height:30px;padding:5px 9px;text-align:left;font-size:12px}.action-menu button:is(:hover,:focus-visible){outline:none;background:var(--accent);color:#fff}.action-menu .menu-danger{color:var(--danger)}.action-menu .menu-danger:is(:hover,:focus-visible){background:var(--danger);color:light-dark(#fff,#2b1b1c)}
+.header-actions{display:flex;align-items:center;gap:8px;margin-left:auto;flex:none}.install-dialog{position:relative}.install-dialog h2{padding-right:28px}.install-close{position:absolute;top:12px;right:12px}.install-source-form{display:grid;gap:9px}.install-source-form label{font-size:12px;font-weight:600}.install-source-form input{width:100%;min-width:0;height:34px;padding:6px 9px;border:1px solid var(--line-strong);border-radius:7px;background:var(--surface);font-size:12px}.install-source-form .primary-button{justify-self:end}.install-separator{display:flex;align-items:center;gap:10px;margin:14px 0;color:var(--muted);font-size:11px}.install-separator::before,.install-separator::after{content:"";height:1px;flex:1;background:var(--line)}.install-local{width:100%}.install-progress{padding:14px 0 4px;text-align:center}.install-progress>.plugin-icon{margin:0 auto 12px}.install-progress h3{margin:0;font-size:14px}.install-progress p{margin:5px 0 0;color:var(--muted);font-size:12px}.install-progress progress{display:block;width:100%;height:5px;margin-top:16px;accent-color:var(--accent)}.release-notes{margin:12px 0 0;padding:11px 12px;border-radius:8px;background:var(--subtle);font-size:12px;line-height:1.6;white-space:pre-line;overflow-wrap:anywhere}.update-summary{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.update-summary strong{font-size:14px}.update-actions{display:flex;align-items:center;justify-content:flex-end;gap:6px;flex-wrap:wrap}.detail-update{margin:0;padding:12px 14px 14px;border-top:1px solid var(--line)}.detail-update h3{margin:0 0 8px;font-size:12px;font-weight:600}.detail-update .release-notes{margin:0}.detail-fact .row-controls{margin-left:6px}
+.toast{position:fixed;z-index:30;left:50%;bottom:20px;transform:translateX(-50%);display:flex;align-items:center;gap:12px;max-width:min(480px,calc(100vw - 32px));padding:10px 12px;border:1px solid var(--line-strong);border-radius:10px;background:color-mix(in srgb,var(--surface) 94%,transparent);color:var(--text);box-shadow:var(--shadow);backdrop-filter:blur(20px);font-size:12px}.toast button{flex:none;padding:2px 5px;color:var(--muted)}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+@keyframes dialog-in{from{opacity:0;transform:scale(.96)}to{opacity:1;transform:scale(1)}}@keyframes menu-in{from{opacity:0;transform:scale(.96)}to{opacity:1;transform:scale(1)}}@keyframes panel-in{from{opacity:0;transform:translateY(-3px)}to{opacity:1;transform:translateY(0)}}
+@media(max-width:900px){.app{grid-template-columns:176px minmax(0,1fr)}.manager{width:calc(100% - 24px)}.review-bar{gap:8px;padding-inline:10px}.review-bar strong{display:none}}
+@media(max-width:680px){.app{grid-template-columns:154px minmax(0,1fr)}.brand{font-size:14px;padding-inline:5px}.workspaces button,.service-button{font-size:12px;padding-inline:7px}.manager-header{min-height:58px}.page-title h1{font-size:21px}.page-title p{display:none}.row{padding-inline:11px;gap:9px}.plugin-icon{width:36px;height:36px;border-radius:10px}.install-methods{grid-template-columns:1fr}.section-heading{padding-inline:2px}.review-title{display:none}.review-controls{width:100%;justify-content:space-between}.review-controls select{max-width:126px}.row-controls{gap:3px}.restart-banner{align-items:flex-start;flex-wrap:wrap}.restart-banner .primary-button{margin-left:30px}}
+@media(max-width:520px){.app,.app[data-sidebar-hidden]{grid-template-columns:minmax(0,1fr)}.sidebar{display:none}.app[data-sidebar-hidden] .sidebar-toggle,.sidebar-toggle{left:14px;top:8px}.drag-region{height:38px}.manager-header{padding-left:42px}.review-segment button{padding-inline:6px}.row{align-items:flex-start}.row-controls{padding-top:5px}.settings-row{align-items:center}.settings-row .row-controls{padding-top:0}.method{padding:10px}.url-form{flex-wrap:wrap}.url-form input{flex-basis:100%}.url-form .primary-button{width:100%}.operation-row{flex-wrap:wrap}.operation-actions{width:100%;justify-content:flex-start;padding-left:39px}.section-heading .section-action .button-label{display:none}}
+@media(max-height:540px){.drag-region{height:26px}.manager-header{min-height:52px;padding-block:5px}.manager-section{margin-bottom:18px}.sidebar{padding-top:40px}.brand{padding-bottom:10px}.sidebar-footer{padding-top:10px}.local-status{padding-top:8px}.review-bar{height:40px}.app{height:calc(100dvh - 40px)}}
+@media(prefers-reduced-transparency:reduce){.manager-header,dialog.action-menu,.toast{backdrop-filter:none;background:var(--surface)}.manager-header{background:var(--canvas)}dialog::backdrop{backdrop-filter:none}}
+@media(prefers-contrast:more){.group,.method,.secondary-button{border-color:var(--line-strong)}.row-description,.page-title p{color:var(--text)}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+</style>
+</head>
+<body data-input="pointer">
+<svg class="sr-only" aria-hidden="true" width="0" height="0"><defs>
+  <symbol id="i-chevron-left" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></symbol>
+  <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+  <symbol id="i-add" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-workspace" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></symbol>
+  <symbol id="i-sidebar" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16m4-12 3 3-3 3"/></symbol>
+  <symbol id="i-plugins" viewBox="0 0 24 24"><path d="M9 3h6v5h5v6h-5v6H9v-5H4V9h5V3z"/></symbol>
+  <symbol id="i-jobs" viewBox="0 0 24 24"><path d="M3 12h4l3-7 4 14 3-7h4"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v3m0 12v3M3 12h3m12 0h3M5.6 5.6l2.1 2.1m8.6 8.6 2.1 2.1m0-12.8-2.1 2.1m-8.6 8.6-2.1 2.1"/></symbol>
+  <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18"/></symbol>
+  <symbol id="i-checklist" viewBox="0 0 24 24"><path d="m4 7 2 2 4-5m2 3h8M4 16l2 2 4-5m2 3h8"/></symbol>
+  <symbol id="i-launcher" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></symbol>
+  <symbol id="i-note" viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 8h8m-8 4h8m-8 4h5"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v10a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V7z"/></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24"><path d="m10 14 4-4m-6 6-1 1a3.5 3.5 0 0 1-5-5l3-3a3.5 3.5 0 0 1 5 0m6-2 1-1a3.5 3.5 0 0 1 5 5l-3 3a3.5 3.5 0 0 1-5 0"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12m-4-4 4 4 4-4M4 16v4h16v-4"/></symbol>
+  <symbol id="i-restart" viewBox="0 0 24 24"><path d="M20 7v5h-5M4 17v-5h5m10.2-3A8 8 0 0 0 5.7 6.7L4 9m16 6-1.7 2.3A8 8 0 0 1 4.8 15"/></symbol>
+  <symbol id="i-warning" viewBox="0 0 24 24"><path d="M12 3 2.8 20h18.4L12 3z"/><path d="M12 9v5m0 3h.01"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
+  <symbol id="i-backup" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v7c0 1.7 3.6 3 8 3s8-1.3 8-3V5m-16 7v7c0 1.7 3.6 3 8 3s8-1.3 8-3v-7"/></symbol>
+  <symbol id="i-menu-bar" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 9h18m-14 4h3m2 0h3"/></symbol>
+  <symbol id="i-keyboard" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M6 13h.01M10 13h.01M14 13h4M7 16h10"/></symbol>
+  <symbol id="i-login" viewBox="0 0 24 24"><path d="M10 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5m5-16 6 8-6 8m6-8H9"/></symbol>
+</defs></svg>
+<header class="review-bar" aria-label="设计稿评审工具">
+  <div class="review-title"><strong>插件管理 redesign</strong>交互稿 · 不修改本机数据</div>
+  <div class="review-controls">
+    <div class="review-segment" role="group" aria-label="外观">
+      <button type="button" data-theme="light" aria-pressed="true">浅色</button>
+      <button type="button" data-theme="dark" aria-pressed="false">深色</button>
+      <button type="button" data-theme="system" aria-pressed="false">系统</button>
+    </div>
+    <select id="scenario" aria-label="演示状态">
+      <option value="normal">默认状态</option>
+      <option value="installing">安装与确认</option>
+      <option value="pending">待重启更新</option>
+      <option value="issues">异常与诊断</option>
+      <option value="safe">安全模式</option>
+      <option value="long">长内容</option>
+      <option value="empty">空插件列表</option>
+    </select>
+  </div>
+</header>
+<div class="app" id="app">
+  <button class="sidebar-toggle" id="sidebar-toggle" type="button" aria-label="收起侧栏" aria-expanded="true" aria-controls="sidebar" title="收起侧栏"><svg><use href="#i-sidebar"/></svg></button>
+  <aside class="sidebar" id="sidebar" aria-label="工作台导航">
+    <div class="traffic" aria-hidden="true"><i></i><i></i><i></i></div>
+    <div class="brand"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>Workbench</div>
+    <div class="side-label">工作区<button type="button" data-boundary="新建工作区不属于本页评审范围。" aria-label="新建工作区"><svg><use href="#i-add"/></svg></button></div>
+    <ul class="workspaces">
+      <li><button type="button" data-boundary="产品会打开「我的桌面」，此交互稿停留在插件管理。"><svg><use href="#i-workspace"/></svg><span>我的桌面</span></button></li>
+      <li><button type="button" data-boundary="产品会打开「产品计划」，此交互稿停留在插件管理。"><svg><use href="#i-workspace"/></svg><span>产品计划</span></button></li>
+      <li><button type="button" data-boundary="产品会打开「阅读与研究」，此交互稿停留在插件管理。"><svg><use href="#i-workspace"/></svg><span>阅读与研究</span></button></li>
+    </ul>
+    <footer class="sidebar-footer">
+      <nav class="services" aria-label="应用服务">
+        <button class="service-button" type="button" aria-pressed="true" aria-current="page"><svg><use href="#i-plugins"/></svg>插件管理</button>
+        <button class="service-button" type="button" data-boundary="任务中心沿用现有页面，不在本次 redesign 范围内。"><svg><use href="#i-jobs"/></svg>任务中心</button>
+        <button class="service-button" type="button" id="jump-settings"><svg><use href="#i-settings"/></svg>桌面设置</button>
+      </nav>
+      <div class="local-status"><i aria-hidden="true"></i>本机工作区</div>
+    </footer>
+  </aside>
+  <main class="main" id="main">
+    <div class="drag-region" aria-hidden="true"></div>
+    <div class="manager">
+      <header class="manager-header">
+        <button class="back-button" id="manager-back" type="button" aria-label="返回工作区" title="返回工作区"><svg aria-hidden="true"><use href="#i-chevron-left"/></svg></button>
+        <div class="page-title"><h1 id="page-title" tabindex="-1">插件管理</h1></div>
+        <div class="header-actions"><button class="primary-button button-icon" id="install-open" type="button" aria-haspopup="dialog"><svg><use href="#i-add"/></svg><span id="install-open-label">安装插件</span></button></div>
+      </header>
+      <div id="safe-mode"></div>
+      <div id="list-view">
+        <section class="manager-section" aria-labelledby="plugins-heading">
+          <div class="section-heading"><h2 id="plugins-heading">插件</h2></div>
+          <div class="group" id="plugin-list"></div>
+        </section>
+        <section class="manager-section" aria-labelledby="backup-heading">
+          <div class="section-heading"><h2 id="backup-heading">工作台备份</h2></div>
+          <div class="group">
+            <div class="row"><span class="plugin-icon" aria-hidden="true"><svg><use href="#i-backup"/></svg></span><div class="row-main"><div class="row-title"><strong>本机备份</strong></div></div><div class="row-controls"><button class="secondary-button" id="backup-button" type="button">创建备份</button></div></div>
+            <details class="backup-list" id="backup-list"><summary><svg><use href="#i-chevron-right"/></svg>备份记录<span id="backup-count">2 份</span></summary><div class="backup-history" id="backup-history"></div></details>
+          </div>
+          <div class="receipt" id="backup-receipt" role="status" hidden><svg><use href="#i-check"/></svg><span></span></div>
+        </section>
+      </div>
+      <div id="detail-view" hidden></div>
+    </div>
+  </main>
+</div>
+<dialog class="action-menu" id="action-menu" role="menu" aria-label="插件操作"></dialog>
+<dialog class="confirm-dialog install-dialog" id="install-dialog" aria-labelledby="install-title"></dialog>
+<dialog class="confirm-dialog" id="confirm-dialog" aria-labelledby="confirm-title"></dialog>
+<div class="toast" id="toast" role="status" hidden><span></span><button type="button" aria-label="关闭提示">×</button></div>
+<script>
+(()=>{
+  const $=selector=>document.querySelector(selector);
+  const icon=(name,className='')=>`<svg class="${className}" aria-hidden="true"><use href="#i-${name}"/></svg>`;
+  const escapeHTML=value=>String(value).replace(/[&<>"']/g,character=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[character]));
+  const systemDark=matchMedia('(prefers-color-scheme: dark)');
+  const basePlugins=[
+    {id:'calendar',name:'日程',version:'1.0.0',publisher:'Oh My Workbench',about:'用于记录日程、安排重复会议并设置提醒。\n\n日程保存在本机。关闭工作台窗口后，已设置的提醒仍可按计划检查。',views:'日程',icon:'calendar',tone:'calendar',enabled:true,resident:true,settingLabel:'允许日程提醒'},
+    {id:'todo',name:'待办',version:'1.0.0',publisher:'Oh My Workbench',about:'用清单组织待办事项，记录截止日期、优先级和备注。\n\n同一个插件可在多个窗格中打开，各窗格保留自己的浏览状态。',views:'待办',icon:'checklist',tone:'todo',enabled:true},
+    {id:'launcher',name:'快捷入口',version:'1.0.0',publisher:'Oh My Workbench',about:'把常用插件、应用和文件夹放进工作区。\n\n入口只保存呈现与授权引用，打开目标时仍由工作台检查访问权限。',views:'快捷入口',icon:'launcher',tone:'launcher',enabled:true},
+    {id:'scratchpad',name:'Scratchpad',version:'1.4.0',publisher:'Example Publisher',about:'一个用于简短笔记的本机插件。\n\n这里的简介由插件作者编写，工作台不截断或改写内容。',views:'笔记',icon:'note',tone:'neutral',enabled:true,removable:true,previousVersion:'1.3.2',settingLabel:'恢复上次编辑位置',updateVersion:'1.5.0',releaseNotes:'改进本机笔记的打开速度。\n修复切换工作区后编辑位置未恢复的问题。'}
+  ];
+  let state={scenario:'normal',plugins:structuredClone(basePlugins),detailId:null,operation:null,installUrl:'https://example.com/Scratchpad-1.5.0.omwplugin',pendingVersion:null,safeMode:false,issue:false,pluginSettings:{calendar:true,scratchpad:false},backups:[
+    {id:'backup-1',date:'2026-11-26 09:42',label:'今天 09:42'},
+    {id:'backup-2',date:'2026-11-25 18:16',label:'昨天 18:16'}
+  ]};
+  let menuTrigger=null,toastTimer=null,operationTimer=null;
+  function notify(message){
+    clearTimeout(toastTimer);const toast=$('#toast');toast.querySelector('span').textContent=message;toast.hidden=false;
+    toastTimer=setTimeout(()=>{toast.hidden=true;},4200);
+  }
+  $('#toast button').addEventListener('click',()=>{$('#toast').hidden=true;clearTimeout(toastTimer);});
+  function boundary(message){notify(message);}
+  document.querySelectorAll('[data-boundary]').forEach(button=>button.addEventListener('click',()=>boundary(button.dataset.boundary)));
+  function pluginControls(plugin){
+    return `<div class="row-controls"><button class="switch plugin-switch" type="button" role="switch" aria-label="${escapeHTML(plugin.name)}" aria-checked="${plugin.enabled}" data-id="${plugin.id}" ${state.busyPlugin===plugin.id?'disabled':''}><i></i></button><button class="icon-button plugin-menu" type="button" aria-label="${escapeHTML(plugin.name)}的操作" aria-haspopup="menu" data-id="${plugin.id}" title="插件操作">${icon('more')}</button></div>`;
+  }
+  function bindPluginControls(scope=document){
+    scope.querySelectorAll('.plugin-switch').forEach(button=>button.addEventListener('click',()=>togglePlugin(button.dataset.id)));
+    scope.querySelectorAll('.plugin-menu').forEach(button=>button.addEventListener('click',()=>openPluginMenu(button)));
+  }
+  function renderPlugins(){
+    if(!state.plugins.length){
+      $('#plugin-list').innerHTML=`<div class="empty-state"><span class="plugin-icon" aria-hidden="true">${icon('plugins')}</span><h3>没有可管理的插件</h3><button type="button" class="primary-button" id="empty-install">安装插件</button></div>`;
+      $('#empty-install').addEventListener('click',()=>showInstallDialog());return;
+    }
+    $('#plugin-list').innerHTML=state.plugins.map(plugin=>`<article class="row plugin-row" data-plugin="${plugin.id}">
+      <button class="plugin-open" type="button" data-id="${plugin.id}" aria-label="查看${escapeHTML(plugin.name)}详情">
+        <span class="plugin-icon" data-tone="${plugin.tone}" aria-hidden="true">${icon(plugin.icon)}</span>
+        <span class="plugin-identity"><span class="plugin-name">${escapeHTML(plugin.name)}${state.issue&&plugin.id==='calendar'?icon('warning'):''}</span><span class="plugin-version">${plugin.id==='scratchpad'&&state.pendingVersion?`${plugin.version} → ${state.pendingVersion}`:plugin.version}</span></span>
+      </button>${pluginControls(plugin)}
+    </article>`).join('');
+    document.querySelectorAll('.plugin-open').forEach(button=>button.addEventListener('click',()=>openDetail(button.dataset.id)));
+    bindPluginControls($('#plugin-list'));
+    document.querySelectorAll('.plugin-row').forEach(row=>row.addEventListener('contextmenu',event=>{
+      event.preventDefault();openPluginMenu(row.querySelector('.plugin-menu'),event);
+    }));
+  }
+  function openDetail(id){
+    const plugin=state.plugins.find(item=>item.id===id);if(!plugin)return;
+    state.detailId=id;renderAll();$('#main').scrollTo({top:0,behavior:'auto'});$('#page-title').focus({preventScroll:true});
+  }
+  function closeDetail(){
+    const id=state.detailId;state.detailId=null;renderAll();$('#main').scrollTo({top:0,behavior:'auto'});
+    document.querySelector(`.plugin-open[data-id="${id}"]`)?.focus({preventScroll:true});
+  }
+  function renderDetail(){
+    const view=$('#detail-view'),plugin=state.plugins.find(item=>item.id===state.detailId);
+    view.hidden=!plugin;$('#list-view').hidden=!!plugin;
+    $('#page-title').textContent=plugin?'插件详情':'插件管理';
+    const backLabel=plugin?'返回插件管理':'返回工作区';
+    $('#manager-back').setAttribute('aria-label',backLabel);$('#manager-back').title=backLabel;
+    if(!plugin){view.innerHTML='';return;}
+    const pending=plugin.id==='scratchpad'&&state.pendingVersion;
+    view.innerHTML=`<section class="detail-hero"><span class="plugin-icon" data-tone="${plugin.tone}" aria-hidden="true">${icon(plugin.icon)}</span><div class="detail-identity"><h2>${escapeHTML(plugin.name)}</h2><p>版本 ${plugin.version}</p></div>${pluginControls(plugin)}</section>
+      ${state.issue&&plugin.id==='calendar'?`<div class="diagnostic-card detail-alert" role="alert">${icon('warning')}<div><h3>插件已启用，暂不可用</h3><p>依赖服务 workbench.calendar.events 1.0.0 尚未就绪。配置和数据已保留，可停用插件或升级插件数据。</p></div></div>`:''}
+      <section class="manager-section" aria-labelledby="about-plugin"><div class="section-heading"><h2 id="about-plugin">简介</h2></div><div class="group detail-copy"><p>${escapeHTML(plugin.about)}</p></div></section>
+      <section class="manager-section" aria-labelledby="version-plugin"><div class="section-heading"><h2 id="version-plugin">版本与更新</h2><button class="text-button" id="recheck-update" type="button">重新检查</button></div><div class="group">
+        <div class="row detail-fact"><div class="row-main"><strong>当前版本</strong></div><span class="detail-fact-value">${plugin.version}${!plugin.updateVersion?' · 已是最新':''}</span></div>
+        ${pending?`<div class="row detail-fact"><div class="row-main"><strong>待生效版本</strong></div><span class="detail-fact-value">${state.pendingVersion}</span><div class="row-controls"><button class="text-button" id="cancel-pending" type="button">取消更新</button><button class="primary-button" id="detail-restart" type="button">重启工作台</button></div></div>`:plugin.updateVersion?`<div class="row detail-fact"><div class="row-main"><strong>可用更新</strong></div><span class="detail-fact-value">${plugin.updateVersion}</span><div class="row-controls"><button class="primary-button" id="update-plugin" type="button">更新…</button></div></div>`:''}
+        ${plugin.updateVersion?`<div class="detail-update"><h3>${plugin.updateVersion} 更新说明</h3><div class="release-notes">${escapeHTML(plugin.releaseNotes)}</div></div>`:''}
+      </div></section>
+      <section class="manager-section" aria-label="插件信息"><div class="group">
+        <div class="row detail-fact"><div class="row-main"><strong>发布者</strong></div><span class="detail-fact-value">${escapeHTML(plugin.publisher)}</span></div>
+        <div class="row detail-fact"><div class="row-main"><strong>提供的视图</strong></div><span class="detail-fact-value">${escapeHTML(plugin.views)}</span></div>
+        ${plugin.resident?`<div class="row detail-fact"><div class="row-main"><strong>后台行为</strong></div><span class="detail-fact-value">常驻检查提醒</span></div>`:''}
+      </div></section>`;
+    bindPluginControls(view);
+    view.querySelector('.detail-hero').addEventListener('contextmenu',event=>{event.preventDefault();openPluginMenu(view.querySelector('.plugin-menu'),event);});
+    $('#update-plugin')?.addEventListener('click',()=>showInstallDialog('update'));
+    $('#cancel-pending')?.addEventListener('click',cancelPending);
+    $('#detail-restart')?.addEventListener('click',()=>notify('产品会先处理未提交草稿，再请求重启；此稿不重启应用。'));
+    $('#recheck-update')?.addEventListener('click',()=>notify(plugin.updateVersion?`${plugin.name}可更新到 ${plugin.updateVersion}（演示）。`:`${plugin.name}已是最新版本（演示）。`));
+  }
+  function togglePlugin(id){
+    const plugin=state.plugins.find(item=>item.id===id);if(!plugin)return;
+    state.busyPlugin=id;renderPlugins();renderDetail();
+    setTimeout(()=>{
+      plugin.enabled=!plugin.enabled;delete state.busyPlugin;renderPlugins();renderDetail();
+      notify(`${plugin.enabled?'已启用':'已停用'}${plugin.name}（演示）。${state.safeMode?'设置将在正常启动后生效。':''}`);
+      document.querySelector(`${state.detailId?'#detail-view':'#plugin-list'} .plugin-switch[data-id="${id}"]`)?.focus({preventScroll:true});
+    },180);
+  }
+  function openPluginMenu(trigger,pointerEvent){
+    menuTrigger=trigger;const plugin=state.plugins.find(item=>item.id===trigger.dataset.id);if(!plugin)return;
+    const menu=$('#action-menu');menu.setAttribute('aria-label',`${plugin.name}的操作`);
+    const actions=[
+      {label:'查看详情',action:()=>openDetail(plugin.id)},
+      {label:plugin.enabled?'停用插件':'启用插件',action:()=>togglePlugin(plugin.id)}
+    ];
+    if(plugin.settingLabel)actions.push({label:'插件设置…',action:()=>showPluginSettings(plugin)});
+    actions.push({label:'升级插件数据…',action:()=>{notify(state.issue?'升级未完成，原数据已保留。':'当前插件数据已是最新版本（演示）。');}});
+    if(plugin.previousVersion&&!state.pendingVersion)actions.push({label:`回退到 ${plugin.previousVersion}`,action:()=>notify('产品会先创建一致快照，再准备回退；此稿不修改版本。')});
+    if(plugin.id==='scratchpad'&&state.pendingVersion)actions.push({label:'取消待生效更新',action:cancelPending});
+    if(plugin.removable)actions.push({label:'卸载…',danger:true,action:()=>showRemoval(plugin)});
+    menu.innerHTML=actions.map((action,index)=>`<button type="button" role="menuitem" data-index="${index}" class="${action.danger?'menu-danger':''}">${action.label}</button>`).join('');
+    menu.querySelectorAll('button').forEach(button=>button.addEventListener('click',()=>{const action=actions[Number(button.dataset.index)];menu.close();action.action();}));
+    menu.oncancel=event=>{event.preventDefault();menu.close();};
+    menu.onkeydown=event=>{
+      const buttons=[...menu.querySelectorAll('button')],index=buttons.indexOf(document.activeElement);let next;
+      if(event.key==='ArrowDown')next=(index+1)%buttons.length;else if(event.key==='ArrowUp')next=(index+buttons.length-1)%buttons.length;else if(event.key==='Home')next=0;else if(event.key==='End')next=buttons.length-1;else if(event.key==='Tab'){event.preventDefault();menu.close();return;}else return;
+      event.preventDefault();buttons[next]?.focus();
+    };
+    menu.onpointerdown=event=>{const rect=menu.getBoundingClientRect();if(event.target===menu&&(event.clientX<rect.left||event.clientX>rect.right||event.clientY<rect.top||event.clientY>rect.bottom))menu.close();};
+    menu.showModal();
+    const rect=trigger.getBoundingClientRect();
+    const x=pointerEvent?.clientX||rect.right-menu.offsetWidth;
+    const y=pointerEvent?.clientY||rect.bottom+4;
+    menu.style.left=`${Math.max(6,Math.min(x,innerWidth-menu.offsetWidth-6))}px`;
+    menu.style.top=`${Math.max(6,Math.min(y,innerHeight-menu.offsetHeight-6))}px`;
+    menu.style.transformOrigin='top right';menu.querySelector('button')?.focus();
+  }
+  $('#action-menu').addEventListener('close',()=>{if(menuTrigger?.isConnected)menuTrigger.focus({preventScroll:true});menuTrigger=null;});
+  function showInstallDialog(kind){
+    if(kind==='update'&&!state.operation)state.operation={phase:'awaitingConfirmation',kind:'update',progress:100};
+    renderInstallDialog();const dialog=$('#install-dialog');if(!dialog.open)dialog.showModal();
+    requestAnimationFrame(()=>{
+      const phase=state.operation?.phase;
+      const selector=!state.operation?'#asset-url':phase==='awaitingConfirmation'?'#install-primary':phase==='failed'?'#retry-operation':phase==='completed'?'#restart-button':'.install-close';
+      dialog.querySelector(selector)?.focus({preventScroll:true});
+    });
+  }
+  function closeInstallDialog(){
+    const dialog=$('#install-dialog');if(dialog.open)dialog.close();
+    if(['completed','failed'].includes(state.operation?.phase)){state.operation=null;renderInstallTrigger();}
+  }
+  function renderInstallTrigger(){
+    $('#install-open-label').textContent=state.operation?'查看安装任务':'安装插件';
+  }
+  function renderInstallDialog(){
+    renderInstallTrigger();const dialog=$('#install-dialog'),operation=state.operation;
+    const close=`<button class="icon-button install-close" type="button" aria-label="关闭安装窗口">${icon('close')}</button>`;
+    if(!operation){
+      dialog.innerHTML=`${close}<h2 id="install-title">安装插件</h2><form class="install-source-form" id="url-form"><label for="asset-url">Release 资产地址</label><input id="asset-url" type="url" required maxLength="8192" value="${escapeHTML(state.installUrl)}"><button class="primary-button" type="submit">下载并检查</button></form><div class="install-separator">或</div><button class="secondary-button install-local" id="choose-package" type="button">选择本地插件包…</button>`;
+      $('#asset-url').addEventListener('input',event=>{state.installUrl=event.target.value;});
+      $('#choose-package').addEventListener('click',()=>startOperation('validating','local'));
+      $('#url-form').addEventListener('submit',event=>{event.preventDefault();if(!event.currentTarget.reportValidity())return;startOperation('receiving','url');});
+    }else if(['receiving','validating'].includes(operation.phase)){
+      const label=operation.phase==='receiving'?'正在下载插件包':'正在校验插件包与兼容性';
+      dialog.innerHTML=`${close}<h2 id="install-title">安装插件</h2><div class="install-progress"><span class="plugin-icon" aria-hidden="true">${icon('download')}</span><h3>Scratchpad 1.5.0</h3><p role="status">${label}</p>${operation.phase==='receiving'?'<progress aria-label="下载进度" max="100" value="28">28%</progress>':''}</div><div class="dialog-actions"><button class="secondary-button" id="cancel-operation" type="button">取消安装</button></div>`;
+    }else if(operation.phase==='awaitingConfirmation'){
+      const update=operation.kind==='update';
+      dialog.innerHTML=`${close}<h2 id="install-title">${update?'更新 Scratchpad？':'安装 Scratchpad？'}</h2><p>${update?'1.4.0 → 1.5.0':'版本 1.5.0'}，校验已通过，重启后生效。</p><ul class="dialog-details"><li><strong>发布者</strong><span>Example Publisher（示例身份已验证）</span></li><li><strong>兼容性</strong><span>支持当前工作台；现有视图配置和恢复状态可继续使用。</span></li><li><strong>权限与数据影响</strong><span>提供笔记视图，按需运行，不新增权限。更新前创建一致快照，迁移失败保留原数据。</span></li></ul>${update?`<h3>更新说明</h3><div class="release-notes">改进本机笔记的打开速度。\n修复切换工作区后编辑位置未恢复的问题。</div>`:''}<div class="dialog-actions"><button class="secondary-button" id="cancel-operation" type="button">取消</button><button class="primary-button" id="install-primary" type="button">${update?'更新到 1.5.0':'确认安装'}</button></div>`;
+      $('#install-primary').addEventListener('click',()=>{state.pendingVersion='1.5.0';state.operation={phase:'completed',kind:operation.kind};renderAll();renderInstallDialog();dialog.querySelector('#restart-button')?.focus();});
+    }else if(operation.phase==='failed'){
+      dialog.innerHTML=`${close}<h2 id="install-title">安装未完成</h2><p>插件包签名无法验证。原插件和数据未更改，请重新选择插件包或检查下载地址。</p><p>操作编号 PI-DEMO-01</p><div class="dialog-actions"><button class="secondary-button" id="close-install" type="button">关闭</button><button class="primary-button" id="retry-operation" type="button">重新检查</button></div>`;
+      $('#retry-operation').addEventListener('click',()=>startOperation('validating','retry'));
+    }else{
+      dialog.innerHTML=`${close}<span class="dialog-symbol" aria-hidden="true">${icon('check')}</span><h2 id="install-title">${operation.kind==='update'?'已准备更新':'插件已安装'}</h2><p>Scratchpad 1.5.0 已保存，重启后替换 1.4.0。当前版本仍可继续使用。</p><div class="dialog-actions"><button class="secondary-button" id="close-install" type="button">稍后重启</button><button class="primary-button" id="restart-button" type="button">重启工作台</button></div>`;
+      dialog.querySelector('#restart-button').addEventListener('click',()=>notify('产品会先处理未提交草稿，再请求重启；此稿不重启应用。'));
+    }
+    dialog.querySelector('.install-close').addEventListener('click',closeInstallDialog);
+    $('#close-install')?.addEventListener('click',closeInstallDialog);
+    $('#cancel-operation')?.addEventListener('click',()=>{clearTimeout(operationTimer);state.operation=null;renderInstallDialog();notify('已取消安装操作，未更改插件或数据（演示）。');$('#asset-url')?.focus();});
+  }
+  function startOperation(phase,source){
+    clearTimeout(operationTimer);const kind=state.operation?.kind??'install';state.operation={phase,kind,source,progress:phase==='receiving'?28:0};renderInstallDialog();
+    $('#cancel-operation')?.focus({preventScroll:true});
+    if(phase==='receiving')operationTimer=setTimeout(()=>{if(!state.operation)return;state.operation={...state.operation,phase:'validating',progress:100};renderInstallDialog();scheduleConfirmation();},650);
+    else scheduleConfirmation();
+  }
+  function scheduleConfirmation(){
+    clearTimeout(operationTimer);operationTimer=setTimeout(()=>{if(!state.operation)return;const kind=state.plugins.some(plugin=>plugin.id==='scratchpad')?'update':state.operation.kind;state.operation={...state.operation,phase:'awaitingConfirmation',kind,progress:100};renderInstallDialog();if($('#install-dialog').open)$('#install-primary')?.focus({preventScroll:true});else notify('插件包已校验，可从“查看安装任务”继续确认。');},700);
+  }
+  function cancelPending(){
+    state.pendingVersion=null;renderAll();notify('已取消待生效更新，继续使用当前版本（演示）。');
+  }
+  $('#install-dialog').addEventListener('cancel',event=>{event.preventDefault();closeInstallDialog();});
+  $('#install-dialog').addEventListener('close',()=>$('#install-open').focus({preventScroll:true}));
+  $('#install-dialog').addEventListener('pointerdown',event=>{const dialog=$('#install-dialog'),rect=dialog.getBoundingClientRect();if(event.target===dialog&&(event.clientX<rect.left||event.clientX>rect.right||event.clientY<rect.top||event.clientY>rect.bottom))closeInstallDialog();});
+  function showDialog(content,trigger,onReady){
+    const dialog=$('#confirm-dialog');dialog.innerHTML=content;dialog.returnValue='';dialog.showModal();
+    const cancel=()=>dialog.close('cancel');
+    dialog.querySelectorAll('[data-close]').forEach(button=>button.addEventListener('click',cancel));
+    dialog.oncancel=event=>{event.preventDefault();cancel();};
+    dialog.onclose=()=>{if(trigger?.isConnected)trigger.focus({preventScroll:true});dialog.onclose=null;};
+    onReady?.(dialog);
+  }
+  function showPluginSettings(plugin){
+    const enabled=!!state.pluginSettings[plugin.id];
+    showDialog(`<span class="dialog-symbol" aria-hidden="true">${icon('settings')}</span><h2 id="confirm-title">${escapeHTML(plugin.name)}设置</h2><div class="plugin-setting-field"><span>${escapeHTML(plugin.settingLabel)}</span><button class="switch" id="plugin-setting-switch" type="button" role="switch" aria-label="${escapeHTML(plugin.settingLabel)}" aria-checked="${enabled}"><i></i></button></div><div class="dialog-actions"><button class="primary-button" type="button" data-close>完成</button></div>`,menuTrigger,dialog=>{
+      $('#plugin-setting-switch').addEventListener('click',event=>{
+        state.pluginSettings[plugin.id]=!state.pluginSettings[plugin.id];
+        event.currentTarget.setAttribute('aria-checked',String(state.pluginSettings[plugin.id]));
+      });
+    });
+  }
+  function showRemoval(plugin){
+    showDialog(`<span class="dialog-symbol warning" aria-hidden="true">${icon('warning')}</span><h2 id="confirm-title">卸载 ${escapeHTML(plugin.name)}？</h2><p>卸载在重启后生效。插件视图会从工作区变为不可用，但视图配置和本机业务数据保留。</p><ul class="dialog-details"><li><strong>当前版本</strong><span>${plugin.version||'1.4.0'}，卸载前可取消待生效操作。</span></li><li><strong>不会删除</strong><span>工作区、插件数据库及本机凭据。</span></li></ul><div class="dialog-actions"><button class="secondary-button" type="button" data-close>继续保留</button><button class="primary-button danger-fill" id="confirm-remove" type="button">确认卸载</button></div>`,menuTrigger||$('#remove-plugin'),dialog=>{
+      $('#confirm-remove').addEventListener('click',()=>{dialog.close();notify('已准备卸载，重启后生效（演示）。此稿保留列表供继续评审。');});
+    });
+  }
+  function renderSafeMode(){
+    $('#safe-mode').innerHTML=state.safeMode?`<div class="safe-mode" role="status">${icon('warning')}<div><strong>安全模式</strong><p id="safe-mode-explanation">本次启动已暂停所有插件。开关设置会保存，并在下次正常启动时生效。</p></div></div>`:'';
+  }
+  function renderBackups(){
+    $('#backup-count').textContent=`${state.backups.length} 份`;
+    $('#backup-history').innerHTML=state.backups.map(item=>`<div class="row"><div class="row-main"><strong>${escapeHTML(item.date)}</strong></div><div class="row-controls"><button class="text-button restore-button" type="button" data-id="${item.id}">恢复…</button></div></div>`).join('');
+    document.querySelectorAll('.restore-button').forEach(button=>button.addEventListener('click',()=>showRestore(button)));
+  }
+  function showRestore(trigger){
+    const item=state.backups.find(backup=>backup.id===trigger.dataset.id);
+    showDialog(`<span class="dialog-symbol warning" aria-hidden="true">${icon('backup')}</span><h2 id="confirm-title">恢复到 ${escapeHTML(item.label)}？</h2><p>工作区、插件设置和任务记录将恢复到此时间。恢复前会先备份当前数据。</p><ul class="dialog-details"><li><strong>插件业务数据</strong><span>日程、待办和快捷入口恢复数据库；Scratchpad 恢复为备份时的版本。</span></li><li><strong>本机凭据</strong><span>凭据单独保存。恢复后使用当前凭据，已撤销的凭据仍然失效。</span></li></ul><div class="dialog-actions"><button class="secondary-button" type="button" data-close>取消</button><button class="primary-button danger-fill" id="confirm-restore" type="button">确认恢复</button></div>`,trigger,dialog=>{
+      $('#confirm-restore').addEventListener('click',()=>{dialog.close();const receipt=$('#backup-receipt');receipt.hidden=false;receipt.querySelector('span').textContent='恢复确认流程已完成；交互稿未修改任何数据。';});
+    });
+  }
+  $('#manager-back').addEventListener('click',()=>{
+    if(state.detailId)closeDetail();
+    else boundary('产品中返回原工作区，并恢复进入插件管理前的焦点。');
+  });
+  $('#backup-button').addEventListener('click',()=>{
+    const button=$('#backup-button');button.disabled=true;button.textContent='正在备份…';$('#backup-receipt').hidden=true;
+    setTimeout(()=>{
+      const item={id:`backup-${Date.now()}`,date:'2026-11-26 10:08',label:'今天 10:08'};state.backups.unshift(item);renderBackups();button.disabled=false;button.textContent='创建备份';
+      const receipt=$('#backup-receipt');receipt.hidden=false;receipt.querySelector('span').textContent='已创建并验证备份（演示），未写入本机文件。';
+    },650);
+  });
+  $('#install-open').addEventListener('click',()=>showInstallDialog());
+  $('#jump-settings').addEventListener('click',()=>boundary('桌面设置由独立入口承载，不在插件管理中重复显示。'));
+  $('#sidebar-toggle').addEventListener('click',()=>{
+    const app=$('#app'),hidden=!app.hasAttribute('data-sidebar-hidden');app.toggleAttribute('data-sidebar-hidden',hidden);$('#sidebar').hidden=hidden;
+    $('#sidebar-toggle').setAttribute('aria-expanded',String(!hidden));$('#sidebar-toggle').setAttribute('aria-label',hidden?'展开侧栏':'收起侧栏');$('#sidebar-toggle').title=hidden?'展开侧栏':'收起侧栏';
+  });
+  function applyTheme(theme){
+    document.querySelectorAll('[data-theme]').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.theme===theme)));
+    const dark=theme==='dark'||theme==='system'&&systemDark.matches;document.documentElement.dataset.appearance=dark?'dark':'light';document.documentElement.dataset.themeChoice=theme;
+  }
+  document.querySelectorAll('[data-theme]').forEach(button=>button.addEventListener('click',()=>applyTheme(button.dataset.theme)));
+  systemDark.addEventListener('change',()=>{if(document.documentElement.dataset.themeChoice==='system')applyTheme('system');});
+  function applyScenario(scenario){
+    clearTimeout(operationTimer);delete state.busyPlugin;if($('#install-dialog').open)$('#install-dialog').close();
+    state.scenario=scenario;state.plugins=structuredClone(basePlugins);state.detailId=null;state.operation=null;state.installUrl='https://example.com/Scratchpad-1.5.0.omwplugin';state.pendingVersion=scenario==='pending'?'1.5.0':null;state.safeMode=scenario==='safe';state.issue=scenario==='issues';
+    if(scenario==='installing')state.operation={phase:'awaitingConfirmation',kind:'install',progress:100};
+    if(scenario==='issues')state.operation={phase:'failed',kind:'install',progress:0};
+    if(scenario==='long'){
+      state.plugins[0].name='日程与跨时区会议提醒（很长的插件名称）';
+      state.plugins[0].about='管理分布在多个时区的团队日程、重复会议、提醒与日历订阅，同时保留本机数据与恢复状态。\n\n这段长简介用于检查详情页的自然换行与阅读宽度。';
+      state.plugins[3].name='Scratchpad — 本机研究笔记与资料摘录';
+      state.issue=true;state.operation={phase:'failed',kind:'install',progress:0};
+    }
+    if(scenario==='empty'){state.plugins=[];state.pendingVersion=null;}
+    renderAll();if(scenario==='installing')showInstallDialog();
+  }
+  $('#scenario').addEventListener('change',event=>applyScenario(event.target.value));
+  function renderAll(){renderSafeMode();renderPlugins();renderBackups();renderDetail();renderInstallTrigger();}
+  document.addEventListener('pointerdown',()=>{document.body.dataset.input='pointer';},true);
+  document.addEventListener('keydown',()=>{document.body.dataset.input='keyboard';},true);
+  applyTheme('light');renderAll();
+})();
+</script>
+</body>
+</html>

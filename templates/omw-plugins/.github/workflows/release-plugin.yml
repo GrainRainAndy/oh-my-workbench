@@ -1,0 +1,50 @@
+name: Release plugin
+on:
+  push:
+    tags: ['*-v*']
+permissions:
+  contents: read
+concurrency:
+  group: plugin-release-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '26.13.1'
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+      - run: npm test
+  publish:
+    needs: check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '26.13.1'
+          cache: npm
+      - run: npm ci
+      - name: Verify tag and build artifact
+        env:
+          OMW_AUTHOR_CHECKS_PASSED: '1'
+          TZ: UTC
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p release
+          npm exec --offline -- omw-plugin release "$GITHUB_REF_NAME" "release/$GITHUB_REF_NAME"
+      - name: Upload, download, and verify the draft before publication
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/publish-plugin.sh "$GITHUB_REF_NAME" "release/$GITHUB_REF_NAME"

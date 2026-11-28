@@ -1,0 +1,1 @@
+{"schemaVersion":1,"packageFormat":1,"id":"personal.backend","name":"Independent Backend","version":"1.0.0","publisher":"fixture-publisher","hostApi":"^1.0.0","platforms":["darwin/arm64"],"entrypoints":{"backend":"backend.mjs"},"views":[],"services":[{"id":"personal.format","version":"1.0.0","methods":{"format":{"input":"string","output":"string"}}}]}

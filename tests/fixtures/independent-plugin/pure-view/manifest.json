@@ -1,0 +1,1 @@
+{"schemaVersion":1,"packageFormat":1,"id":"personal.view","name":"Independent View","version":"1.0.0","publisher":"fixture-publisher","hostApi":"^1.0.0","uiRuntime":"^1.0.0","platforms":["darwin/arm64"],"entrypoints":{"view":"view.jsx"},"views":[{"type":"probe","title":"Independent View","starter":true}]}

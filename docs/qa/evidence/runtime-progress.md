@@ -1214,3 +1214,25 @@ tpVe6q 使用包验证快捷入口单击原位替换、保存失败后重试保�
 - 在 mv5oPO 复现横向滚动事件连续到达时卡在第一列。新版在连续横移时随位移换列，到日期范围两端才增加阻力。独立手势可以继续浏览，顺序保存落位，失败恢复最近确认的日期。
 - `npm test` 93 项通过，覆盖跨列位移、真实日期边界与反向接手。`npm run package:mac -- --keep-previous` 成功，严格签名校验通过。
 - 针对 Us3l7n 的 `npm run test:headless` 6 组通过。包内回归验证一次横滚前后各跨三天、第一次保存挂起时接收并持久化下一次横滑、跨两列鼠标拖动、跨月与跨年列对齐、保存失败回退与草稿取消。日期头、全天行和小时块同步，保留纵向位置和固定时间刻度。实体触控板手感待前台实测。
+
+## 插件管理页 redesign
+
+2026-11-28，Mac17,3，macOS 27.0.1（26A434），arm64，Electron 45.3.4。构建取自 Git 基线 `922f022` 和当时的未提交工作树。[本地产品包 dhpJXn](<../../../release/macos-arm64-dhpJXn/Oh My Workbench.app>)。[实施计划](../../superpowers/plans/2026-11-28-plugin-manager-redesign.md)。
+
+| 实际命令 | 结果与范围 |
+|---|---|
+| `npm test` | 107 项通过，包含类型和依赖边界检查、随包版本透传、真实安装器和 SQLite 备份、恢复及迁移中断。安装器回归 12 项包含按请求 ID 只读核对、重复安装记录和历史待生效任务。 |
+| `npm run build` | 通过。Vite 提示预渲染外观脚本以非模块方式加载，保留现有加载方式。 |
+| `node tests/e2e/plugin-manager-headless.mjs` | 通过。对已构建的 React 组件使用 Chromium 真实 DOM 和键盘事件，覆盖三个实际视口、浅色/深色/跟随系统、长中文名称及发布者、接近 8192 字符的 URL、横向溢出、Tab、Shift+Tab、方向键、Escape 和减少动态效果。通过受控安装桥验证界面状态、取消确认、隐藏与草稿、多个操作 ID、更新、待重启、失败重试、只读核对及可选设置草稿。 |
+| `npm run package:mac -- --keep-previous` 与 `codesign --verify --deep --strict` | 通过。产生 `dhpJXn`，保留旧包。 |
+| `npm run test:headless -- "/Users/grainrain/Developer/GitHub/OhMyWorkbench/release/macos-arm64-dhpJXn/Oh My Workbench.app"` | 7 组通过。前三组加载源码组件，后四组加载包内资源。包内 660 × 460 管理页使用真实插件注册表和安装器的只读状态，覆盖三个版本与开关、详情、模态打开、Escape 和两级返回焦点。其余发布场景覆盖日程、待办、工作区、任务取消和结果未知。 |
+| `ELECTRON_RUN_AS_NODE=1 <包内 Electron> tests/e2e/product-plugin-packages.mjs <本次 .app> <日程包> <快捷入口包> <待办包>` | 使用 `../omw-plugins/release/` 的三个 `1.0.0` 归档通过。实际写入隔离临时目录的安装数据库，关闭并重开安装器、应用待生效版本、确认三个插件读取已有合成业务数据，再卸载并恢复随包实现。 |
+| `node --check`（迁移的桌面脚本）及 `git diff --check` | 通过。 |
+
+原生验收均未执行。没有安排独立图形会话。后续在隔离测试配置中执行以下步骤。
+
+- 从安装任务选择本地 `.omwplugin`，分别取消和选取，检查系统选择器、授权确认和焦点恢复。
+- 下载真实 HTTPS Release 资产，在传输期间隐藏并恢复同一操作。确认待重启后从应用发起真实重启，核对版本、生效结果和原有数据。
+- 在实体窗口检查 660 × 460 布局、鼠标命中、关闭及两级返回焦点，用 VoiceOver 朗读异常、进度和设置草稿提示。再验证全局桌面设置、系统快捷键和真实备份恢复确认。
+
+发布者信息采用包内声明，遵循已确认的无公钥、无验签流程。更新检查、公开设置贡献和更新说明的传递契约仍待评审。[独立插件 PRD](../../product/plugin-installation-prd.md)。

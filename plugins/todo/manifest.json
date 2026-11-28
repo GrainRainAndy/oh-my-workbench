@@ -1,5 +1,5 @@
 {
-  "id":"workbench.todo","name":"待办","description":"记录本地事项，查看待完成和已完成的待办。",
+  "id":"workbench.todo","version":"1.0.0","publisher":"GrainRainAndy","independentPackage":true,"name":"待办","description":"记录本地事项，查看待完成和已完成的待办。",
   "databaseVersion":5,"backupDatabase":"todo.sqlite",
   "views":[{"type":"items","title":"待办","icon":"checklist","configVersion":1,"stateVersion":1}],
   "usesServices":[{"id":"workbench.todo.items","version":"1.0.0"}],

@@ -102,3 +102,27 @@ test('discovers a versioned migration only for a declared private database and a
   assert.equal(registryState.migration('valid'),realpathSync(join(root,'valid','migrate.mjs')));
   assert.equal(registryState.issues().length,4);
 });
+
+test('passes through a declared version and diagnoses invalid version metadata',t=>{
+  const root=mkdtempSync(join(tmpdir(),'workbench-plugin-version-'));
+  t.after(()=>rmSync(root,{recursive:true,force:true}));
+  for(const [id,version] of [['valid','1.0.0'],['invalid',' '],['legacy',undefined]]){
+    const folder=join(root,id);
+    mkdirSync(folder);
+    writeFileSync(join(folder,'manifest.json'),JSON.stringify({id,name:id,version,views:[]}));
+  }
+  const store=registry.openPlugins(root,':memory:');
+  t.after(()=>store.close());
+  assert.equal(store.list().find(plugin=>plugin.id==='valid').version,'1.0.0');
+  assert.equal(store.list().find(plugin=>plugin.id==='legacy').version,undefined);
+  assert.equal(store.list().some(plugin=>plugin.id==='invalid'),false);
+  assert.deepEqual(store.issues().map(issue=>issue.folder),['invalid']);
+});
+
+test('bundled plugins expose their packaged display versions',t=>{
+  const store=registry.openPlugins(join(process.cwd(),'plugins'),':memory:');
+  t.after(()=>store.close());
+  for(const id of ['workbench.calendar','workbench.todo','workbench.launcher']){
+    assert.equal(store.list().find(plugin=>plugin.id===id).version,'1.0.0',id);
+  }
+});

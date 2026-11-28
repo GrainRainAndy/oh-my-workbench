@@ -38,3 +38,20 @@
 ## 2026-11-24 · 前端组合稿
 
 用户要求“据当前demo版本生成完整的应用前端UI重构方案”，并要求 DESIGN.md 保持整体纲领作用。C 项记录已明确的交互要求；组合稿的参数、深色映射与产品实现建议在方案内分列。产品实施和包内复核进入待办。[前端 UI 重构方案](../plans/frontend-redesign.md)
+
+## 2026-11-26 个人插件仓库与自动编译
+
+| 决策 | 状态与依据 | 影响 |
+|---|---|---|
+| D12 独立插件交付 | C 用户计划在核心之外维护自己的个性化和通用插件，支持后续开源共享 | 新增独立插件 PRD，扩展 M0 安装及加载契约 |
+| D13 仓库职责 | C 用户明确“仅维护我自己的插件仓库即可，个人的插件仓库提供 CI 自动编译” | 本轮交付聚焦源码、CI、Release 与安装器；以此覆盖此前精选索引建议 |
+| D14 安装技术方案 | P 预编译包、React 运行时共享、重启激活及事务恢复。C 2026-11-28 取消发布者验签 | 包内容核对后由用户确认安装 |
+| D15 开放范围 | P 当前扩展服务于维护者自写可信包；O 私有分发 | Q3-A 沿用；第三方执行的 Q3-B/C 另行确认 |
+
+[专项 PRD](plugin-installation-prd.md) · [技术选型](../adr/010-independent-plugin-distribution.md)
+
+## 2026-11-26 PRD 审阅与仓库确认
+
+C 用户明确“PRD 审阅通过”，并将个人插件仓库命名为 `omw-plugins`，提供 GitHub 空仓库作为后续初始化目标。[GrainRainAndy/omw-plugins](https://github.com/GrainRainAndy/omw-plugins)
+
+[独立插件 PRD](plugin-installation-prd.md)的产品需求与验收标准已确认。[ADR-010](../adr/010-independent-plugin-distribution.md)已更新仓库名称、地址及 CI 发布目标，具体技术方案仍为 Proposed，按 PI-T00 验证后冻结。

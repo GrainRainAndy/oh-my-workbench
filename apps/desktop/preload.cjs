@@ -61,3 +61,23 @@ contextBridge.exposeInMainWorld('desktopLauncher',{
   icon:request=>ipcRenderer.invoke('launcher:icon',request),
   open:request=>ipcRenderer.invoke('launcher:open',request)
 });
+
+const installerChannel='pluginInstaller.v1:';
+contextBridge.exposeInMainWorld('pluginInstaller',{
+  chooseLocalPackage:()=>ipcRenderer.invoke(installerChannel+'chooseLocalPackage'),
+  prepareDownload:(url,requestId)=>ipcRenderer.invoke(installerChannel+'prepareDownload',{url,requestId}),
+  inspectDownloadRequest:requestId=>ipcRenderer.invoke(installerChannel+'inspectDownloadRequest',{requestId}),
+  inspectOperation:id=>ipcRenderer.invoke(installerChannel+'inspectOperation',{id}),
+  confirmInstall:(id,revision)=>ipcRenderer.invoke(installerChannel+'confirmInstall',{id,revision}),
+  cancelOperation:id=>ipcRenderer.invoke(installerChannel+'cancelOperation',{id}),
+  requestRemoval:(pluginId,revision)=>ipcRenderer.invoke(installerChannel+'requestRemoval',{pluginId,revision}),
+  cancelPending:(pluginId,revision)=>ipcRenderer.invoke(installerChannel+'cancelPending',{pluginId,revision}),
+  prepareRollback:(pluginId,revision)=>ipcRenderer.invoke(installerChannel+'prepareRollback',{pluginId,revision}),
+  listInstalled:()=>ipcRenderer.invoke(installerChannel+'listInstalled'),
+  watchOperations:callback=>{
+    const listener=()=>callback();
+    ipcRenderer.on(installerChannel+'changed',listener);
+    return ()=>ipcRenderer.removeListener(installerChannel+'changed',listener);
+  },
+  requestRestart:()=>ipcRenderer.invoke(installerChannel+'requestRestart')
+});

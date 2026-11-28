@@ -68,3 +68,5 @@ export interface ViewController {
 export type BackendDisposer = () => void | Promise<void>;
 export type BackendActivate = (context: Pick<BackendContext, 'dataDirectory'>) =>
   void | BackendDisposer | Promise<void | BackendDisposer>;
+
+export type { IndependentPluginManifest, PluginCapability } from './plugin-manifest.ts';

@@ -21,7 +21,7 @@ async function verify(){
   };
   for(let i=0;i<100&&!await run("!!document.querySelector('.welcome')");i++)await delay(25);
   await run(`window.desktopPreferences.setShortcut(${JSON.stringify(previous)})`);
-  await run("document.querySelector('.manage-link').click()");
+  await run("document.querySelector('.settings-link').click()");
   for(let i=0;i<100&&!await run("!!document.querySelector('.shortcut')");i++)await delay(25);
   async function recordReplacement(){
     await run("document.querySelector('.shortcut').click()");
@@ -41,8 +41,8 @@ async function verify(){
       assert.equal(probe.stdout.trim(),'-9878','Expected Carbon eventHotKeyExistsErr');
       console.log('Exclusive registration independently rejected with OSStatus',probe.stdout.trim());
       await recordReplacement();
-      for(let i=0;i<100&&!await run("document.querySelector('.desktop-settings [role=alert]')?.textContent.includes('已被占用')");i++)await delay(25);
-      const warning=await run("document.querySelector('.desktop-settings [role=alert]')?.textContent??''");
+      for(let i=0;i<100&&!await run("document.querySelector('.settings-dialog .desktop-settings [role=alert]')?.textContent.includes('已被占用')");i++)await delay(25);
+      const warning=await run("document.querySelector('.settings-dialog .desktop-settings [role=alert]')?.textContent??''");
       const settings=await run('window.desktopPreferences.read()');
       assert.match(warning,/已被占用/,'Native conflict confirmed; current shortcut: '+settings.shortcut);
       assert.equal((await run('window.desktopPreferences.read()')).shortcut,previous);
@@ -75,12 +75,12 @@ async function verify(){
       else execFileSync(binary,{stdio:'inherit'});
       [,win]=await reopened;
       await once(win.webContents,'did-finish-load');
-      await run("document.querySelector('.manage-link').click()");
+      await run("document.querySelector('.settings-link').click()");
       for(let i=0;i<100&&!await run("!!document.querySelector('.shortcut')");i++)await delay(25);
       assert.equal((await run('window.desktopPreferences.read()')).shortcut,replacement);
     }finally{clearTimeout(timeout);controller.abort();}
   }
-  await run("Array.from(document.querySelectorAll('.desktop-settings button')).find(b=>b.textContent==='清除').click()");
+  await run("Array.from(document.querySelectorAll('.settings-dialog .desktop-settings button')).find(b=>b.textContent==='清除').click()");
   for(let i=0;i<100&&globalShortcut.isRegistered(replacement);i++)await delay(25);
   assert.equal(globalShortcut.isRegistered(replacement),false);
   assert.equal((await run('window.desktopPreferences.read()')).shortcut,'');

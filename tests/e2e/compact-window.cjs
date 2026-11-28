@@ -83,7 +83,7 @@ async function verify(){
   assert.equal(await run("document.querySelectorAll('nav button').length"),19);
   await run("window.backups.create()");
   await run("document.querySelector('.manage-link').click()");
-  for(let i=0;i<100&&!await run("!!document.querySelector('.backup-history summary')");i++)await delay(25);
+  for(let i=0;i<100&&!await run("!!document.querySelector('.backup-history button')");i++)await delay(25);
   await run("document.querySelector('.backup-history summary').click();document.querySelector('.backup-history button').click()");
   for(let i=0;i<100&&!await run("!!document.querySelector('.restore-confirm:modal')");i++)await delay(25);
   assert.ok(await run(`(()=>{

@@ -1,4 +1,4 @@
-const {app,Notification,BrowserWindow,ipcMain,utilityProcess,Tray,Menu,nativeImage,dialog,shell,globalShortcut,powerMonitor}=require('electron');
+const {app,Notification,BrowserWindow,ipcMain,utilityProcess,Tray,Menu,nativeImage,dialog,shell,globalShortcut,powerMonitor,protocol,session}=require('electron');
 const {join}=require('node:path');
 const {mkdirSync,existsSync}=require('node:fs');
 const {DatabaseSync}=require('node:sqlite');
@@ -6,19 +6,28 @@ const {spawnSync}=require('node:child_process');
 const {writeExport,exportJobResult}=require('./export.cjs');
 const {submitNotification}=require('../../packages/host-core/src/platform/notifications.cjs');
 const {createReadScope,readSelectedFile}=require('../../packages/host-core/src/platform/selected-file.cjs');
-const {pathToFileURL}=require('node:url');
 const {openRepository}=require('../../packages/host-core/src/workspace/repository.cjs');
-const page=join(__dirname,'dist/index.html');
+const {rendererUrl,registerWorkbenchScheme,handleWorkbenchProtocol}=require('./plugin-protocol.cjs');
+registerWorkbenchScheme(protocol);
+const {readLegacySettings}=require('./renderer-settings.cjs');
+const {registerInstaller,installedDescriptors}=require('./plugin-installer.cjs');
+const {openInstaller}=require('../../packages/host-core/src/installer/registry.cjs');
+function migrateDatabase(entry,directory){
+  const result=spawnSync(process.execPath,[join(__dirname,'migration-worker.mjs'),entry,directory],{
+    env:{...process.env,ELECTRON_RUN_AS_NODE:'1'},timeout:15000,killSignal:'SIGKILL',stdio:'ignore'});
+  if(result.error||result.status!==0)throw Error('升级失败，原数据及诊断副本已保留');
+}
 const {openPlugins}=require('../../packages/host-core/src/runtime/plugins.cjs');
 const {createServices}=require('../../packages/host-core/src/runtime/services.cjs');
+const {resolveDependencies}=require('../../packages/host-core/src/runtime/dependencies.cjs');
 const {openJobs}=require('../../packages/host-core/src/jobs/registry.cjs');
 const {discardInterruptedCopies,pluginDirectory,createSnapshot,verifySnapshot,activeDirectory,listSnapshots,prepareRestore}=require('../../packages/host-core/src/persistence/backup.cjs');
 const {openPreferences}=require('./preferences.cjs');
 let desktopPreferences;
-let win, repository, plugins, services, jobs, tray;
+let win, repository, plugins, services, jobs, tray, installer;
 function expose(channel, handler){
   ipcMain.handle(channel,(event,input)=>{
-    if(!win || event.sender!==win.webContents || event.senderFrame!==event.sender.mainFrame || event.senderFrame.url!==pathToFileURL(page).href) throw Error('来源无效');
+    if(!win || event.sender!==win.webContents || event.senderFrame!==event.sender.mainFrame || event.senderFrame.url!==rendererUrl) throw Error('来源无效');
     return handler(input);
   });
 }
@@ -41,13 +50,19 @@ function show(){
     else current.close();
   });
   win.on('closed',()=>{win=null;services?.setWindowless(true);});
-  win.loadFile(page);
+  win.loadURL(rendererUrl);
 }
 function startDesktop(pluginRoot=join(__dirname,'../../plugins')){
   const safeMode=process.argv.includes('--safe-mode');
-  let relaunchArgs=null;
+  let relaunchArgs=null,restoringBackup=false,restoreNeedsRestart=false;
+  function restartNormally(){
+    relaunchArgs=process.argv.slice(1).filter(arg=>arg!=='--safe-mode');
+    app.quit();
+  }
   function requirePluginExecution(){
     if(safeMode)throw Error('安全模式已暂停插件执行');
+    if(restoringBackup)throw Error('备份恢复正在切换数据，请稍候');
+    if(restoreNeedsRestart)throw Error('请重启工作台以恢复一致的插件数据');
   }
   function refreshJobViews(){
     if(win&&!win.webContents.isDestroyed())win.webContents.send('jobs:changed');
@@ -57,6 +72,12 @@ function startDesktop(pluginRoot=join(__dirname,'../../plugins')){
     app.whenReady().then(async()=>{
       const {validateWorkspace,exportLayout,importLayout,layoutFileLimit}=await import('./dist-main/workspace.mjs');
       const profile=app.getPath('userData');
+      const renderer=join(__dirname,'dist');
+      const legacySettings=await readLegacySettings({BrowserWindow,profile,page:join(renderer,'index.html')});
+      handleWorkbenchProtocol(session.defaultSession.protocol,{renderer,legacySettings,getPlugin:id=>{
+        if(safeMode||restoringBackup||restoreNeedsRestart||!plugins?.list().some(plugin=>plugin.id===id&&plugin.available))return null;
+        return installer?.active().find(pack=>pack.manifest.id===id);
+      }});
       function openStores(directory){
         let workspaceStore,pluginStore,jobStore;
         try{
@@ -72,6 +93,20 @@ function startDesktop(pluginRoot=join(__dirname,'../../plugins')){
           return [workspaceStore,pluginStore,jobStore];
         }catch(error){workspaceStore?.close();pluginStore?.close();jobStore?.close();throw error;}
       }
+      let installerError;
+      function syncExternal(){plugins.replaceExternal(installedDescriptors(installer));}
+      function disableInstaller(){
+        installer?.close();
+        installer=null;
+        installerError='无法打开插件安装存储，已暂停独立插件。请检查本机存储后重新启动。';
+      }
+      try{
+        installer=openInstaller({profile,
+          workspaces:()=>repository.list(),bundled:()=>plugins.bundled(),enabled:id=>plugins.isEnabled(id),
+          backupCodes:()=>listSnapshots(profile).flatMap(item=>item.pluginCode??[]),
+          dataDirectory:id=>pluginDirectory(profile,id),migrate:migrateDatabase,
+          changed:()=>{if(win&&!win.webContents.isDestroyed())win.webContents.send('pluginInstaller.v1:changed');}});
+      }catch{disableInstaller();}
       try{
         [repository,plugins,jobs]=openStores(activeDirectory(profile));
       }catch{
@@ -95,6 +130,7 @@ function startDesktop(pluginRoot=join(__dirname,'../../plugins')){
         try{
           candidate=prepareRestore(profile,latest.id);
           next=openStores(candidate.directory);
+          installer?.stageRestore(candidate);
           candidate.commit();
           [repository,plugins,jobs]=next;
         }catch{
@@ -104,8 +140,15 @@ function startDesktop(pluginRoot=join(__dirname,'../../plugins')){
           app.quit();return;
         }
       }
+      try{
+        await installer?.startup({safeMode,workspaceDirectory:activeDirectory(profile)});
+        syncExternal();
+      }catch{disableInstaller();}
       try{discardInterruptedCopies(profile);}catch{console.warn('未能清理未完成的恢复副本');}
-      for(const method of ['list','save','remove']) expose('workspace:'+method,input=>repository[method](input));
+      for(const method of ['list','save','remove'])expose('workspace:'+method,input=>{
+        if(method!=='list'&&(restoringBackup||restoreNeedsRestart))throw Error('备份恢复尚未完成，请稍后重试');
+        return repository[method](input);
+      });
       expose('workspace:exportLayout',async ({id,includeConfig})=>{
         if(typeof id!=='string'||typeof includeConfig!=='boolean')throw Error('导出选项无效');
         const workspace=repository.list().find(item=>item.id===id);
@@ -148,11 +191,15 @@ function startDesktop(pluginRoot=join(__dirname,'../../plugins')){
             notifyPluginIssues();
           }
         });
+      },onStartupFailure:id=>{
+        if(!plugins.list().some(plugin=>plugin.id===id&&plugin.source==='installed'))return;
+        try{installer.markUnhealthy(id);syncExternal();notifyPluginIssues();}
+        catch{console.warn('未能记录独立插件启动失败');}
       },plugins:{list:()=>safeMode?[]:plugins.list()},notify:notice=>{
         if(win&&!win.webContents.isDestroyed())win.webContents.send('services:invalidated',notice);
       },fork:id=>{
         requirePluginExecution();
-        const dataDirectory=pluginDirectory(profile,id);
+        const dataDirectory=installer?.dataDirectory(id)??pluginDirectory(profile,id);
         mkdirSync(dataDirectory,{recursive:true,mode:0o700});
         return utilityProcess.fork(join(__dirname,'service-worker.cjs'),[plugins.backend(id),dataDirectory],{serviceName:'Workbench '+id});
       }});
@@ -166,19 +213,37 @@ function startDesktop(pluginRoot=join(__dirname,'../../plugins')){
         const clearedNotice=notificationIssues.delete(id);
         if(startupIssues.delete(id)||clearedNotice)notifyPluginIssues();
       }
+      const startingPlugins=new Map();
       function activateStartupPlugins(previouslyAvailable=new Set()){
         if(safeMode)return;
-        for(const plugin of plugins.list()){
-          if(plugin.available&&!previouslyAvailable.has(plugin.id)&&plugin.activationEvents?.includes('onAppStart')){
-            clearStartupIssue(plugin.id);
-            const attempt=Symbol();
-            startupAttempts.set(plugin.id,attempt);
-            services.activate(plugin.id).catch(()=>{
-              if(startupAttempts.get(plugin.id)!==attempt)return;
-              startupIssues.set(plugin.id,{folder:plugin.folder,reason:plugin.name+'后台启动失败。检查插件后，可停用再启用以重试。'});
-              notifyPluginIssues();
-            });
+        const eligible=plugins.list().filter(plugin=>plugin.available);
+        const {order,providersByPlugin}=resolveDependencies(eligible);
+        const byId=new Map(eligible.map(plugin=>[plugin.id,plugin]));
+        for(const id of order){
+          const plugin=byId.get(id);
+          if(previouslyAvailable.has(id)||startingPlugins.has(id)||!plugin.activationEvents?.includes('onAppStart'))continue;
+          clearStartupIssue(id);
+          const attempt=Symbol();
+          startupAttempts.set(id,attempt);
+          function providerStarts(consumer,visited=new Set()){
+            if(visited.has(consumer))return [];
+            visited.add(consumer);
+            return (providersByPlugin.get(consumer)??[]).flatMap(provider=>
+              [startingPlugins.get(provider),...providerStarts(provider,visited)].filter(Boolean));
           }
+          const waiting=Promise.all(providerStarts(id)).then(async results=>{
+            if(results.includes(false)||startupAttempts.get(id)!==attempt||
+              !plugins.list().some(item=>item.id===id&&item.available))return false;
+            await services.activate(id);
+            return true;
+          }).catch(()=>{
+            if(startupAttempts.get(id)===attempt){
+              startupIssues.set(id,{folder:plugin.folder,reason:plugin.name+'后台启动失败。检查插件后，可停用再启用以重试。'});
+              notifyPluginIssues();
+            }
+            return false;
+          }).finally(()=>{if(startingPlugins.get(id)===waiting)startingPlugins.delete(id);});
+          startingPlugins.set(id,waiting);
         }
       }
       expose('plugins:issues',()=>[...plugins.issues(),...startupIssues.values(),...notificationIssues.values()]);
@@ -187,7 +252,10 @@ function startDesktop(pluginRoot=join(__dirname,'../../plugins')){
       expose('plugins:list',()=>plugins.list());
       async function changePluginEnabled(input){
         const previouslyAvailable=new Set(plugins.list().filter(plugin=>plugin.available).map(plugin=>plugin.id));
+        if(input?.enabled&&typeof input.id==='string')installer?.retryActivation(input.id);
+        syncExternal();
         const updated=plugins.setEnabled(input);
+        installer?.touch();
         const stops=[];
         for(const plugin of updated)if(!plugin.available){
           clearStartupIssue(plugin.id);
@@ -253,10 +321,20 @@ function startDesktop(pluginRoot=join(__dirname,'../../plugins')){
         const target=await resolveLauncherTarget(request);
         if(await shell.openPath(target.path))throw Error('系统无法打开此入口');
       });
-      expose('services:call',request=>{requirePluginExecution();return services.call(ownerOf(request),request);});
+      function requireCapability(owner,capability){
+        const plugin=plugins.list().find(item=>item.id===owner);
+        if(plugin?.source==='installed'&&!plugin.requestedCapabilities?.includes(capability))throw Error('插件未声明此能力');
+      }
+      expose('services:call',request=>{
+        requirePluginExecution();
+        const owner=ownerOf(request);
+        requireCapability(owner,'services.call');
+        return services.call(owner,request);
+      });
       expose('services:selectFile',async request=>{
         requirePluginExecution();
         const owner=ownerOf(request),broker=services;
+        requireCapability(owner,'services.selectFile');
         const provider=broker.resolveProvider(owner,request);
         const options={title:'选择要共享的文件',message:`允许 ${provider.name}（${provider.id}）在本次调用中读取一个文件，最大 1 MiB。`,properties:['openFile']};
         const {canceled,filePaths}=await dialog.showOpenDialog(win,options);
@@ -276,10 +354,17 @@ function startDesktop(pluginRoot=join(__dirname,'../../plugins')){
         if(jobs.list().some(job=>['running','cancel_requested'].includes(job.status)))throw Error('请等待运行中的任务结束后再'+action);
         if(services.busy())throw Error('插件正在处理请求，请稍后'+action);
       }
+      registerInstaller({dialog,store:installer,expose,getWindow:()=>win,requireIdle:requireIdleStores,jobs:()=>jobs.list(),
+        requestRestart:restartNormally,safeMode,unavailable:installerError});
       function snapshot(){
         requireIdleStores('备份');
-        const declarations=plugins.list().filter(p=>p.backupDatabase).map(p=>({owner:p.id,name:p.backupDatabase}));
-        try{return createSnapshot(profile,activeDirectory(profile),declarations);}
+        const declarations=plugins.bundled().filter(p=>p.backupDatabase).map(p=>({owner:p.id,name:p.backupDatabase}));
+        const external=installer?.dataDeclarations()??[];
+        const code=installer?.codeReferences();
+        try{return createSnapshot(profile,activeDirectory(profile),[...new Map([...declarations,...external].map(item=>[item.owner,item])).values()],{
+          pluginCode:code,
+          locate:id=>installer?.dataDirectory(id)??pluginDirectory(profile,id)
+        });}
         catch(error){
           if(error.code==='ENOSPC'||error.errcode===13)throw Error('磁盘空间不足，未创建新备份。已有备份已保留，请释放空间后重试。');
           throw error;
@@ -287,25 +372,59 @@ function startDesktop(pluginRoot=join(__dirname,'../../plugins')){
       }
       expose('backup:create',snapshot);
       expose('backup:list',()=>listSnapshots(profile));
-      expose('backup:restore',id=>{
+      expose('backup:restore',async id=>{
         requireIdleStores('恢复');
+        if(restoringBackup||restoreNeedsRestart)throw Error('已有待完成的备份恢复');
+        if(typeof id!=='string'||!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id))throw Error('备份标识无效');
+        const directory=join(profile,'backups',id);
+        const verified=verifySnapshot(directory);
+        if(verified.id!==id)throw Error('备份标识不符');
+        const current=installer?.codeReferences()??[];
+        if(verified.pluginCode&&(verified.pluginCode.length||current.length)){
+          const versions=verified.pluginCode.map(item=>item.id+' '+item.version);
+          const removed=current.filter(item=>!verified.pluginCode.some(ref=>ref.id===item.id)).map(item=>item.id);
+          const {response}=await dialog.showMessageBox(win,{type:'question',message:'恢复 '+new Date(verified.createdAt).toLocaleString('zh-CN')+' 的备份？',
+            detail:['工作区及插件数据将切换至备份时的状态。当前数据会先备份。',
+              versions.length?'恢复独立插件版本：'+versions.slice(0,30).join('、')+(versions.length>30?' 等 '+versions.length+' 项':''):'此备份没有独立插件。',
+              ...(removed.length?['移除当前独立插件：'+removed.slice(0,30).join('、')]:[])].join('\n\n'),
+            buttons:['取消','恢复备份'],defaultId:0,cancelId:0});
+          if(response!==1)return false;
+          requireIdleStores('恢复');
+          if(restoringBackup||JSON.stringify(verified)!==JSON.stringify(verifySnapshot(directory))||
+            JSON.stringify(current)!==JSON.stringify(installer?.codeReferences()??[]))throw Error('备份或当前插件版本已变化，请重新确认');
+        }
         const candidate=prepareRestore(profile,id);
-        let next;
+        let next,pointerDurable=false;
+        restoringBackup=true;
         try{
           next=openStores(candidate.directory);
           snapshot();
+          installer?.stageRestore(candidate);
           candidate.commit();
+          pointerDurable=true;
+          startupAttempts.clear();startingPlugins.clear();startupIssues.clear();notificationIssues.clear();
+          services.close();
+          for(const store of [repository,plugins,jobs])store.close();
+          [repository,plugins,jobs]=next;
+          next=null;
+          if(installer?.finishRestore(candidate.directory))await installer.loadActive();
+          syncExternal();
+          restoringBackup=false;
+          activateStartupPlugins();
+          win.reload();
+          return true;
         }catch(error){
           for(const store of next??[])store.close();
           candidate.discard();
+          const currentDirectory=activeDirectory(profile);
+          if(currentDirectory===candidate.directory){
+            restoreNeedsRestart=true;
+            services.close();
+            plugins.replaceExternal([]);
+            if(pointerDurable&&installer)console.warn('备份已写入，待重启校验独立插件');
+          }else installer?.finishRestore(currentDirectory);
           throw error;
-        }
-        startupAttempts.clear();startupIssues.clear();notificationIssues.clear();
-        services.close();
-        for(const store of [repository,plugins,jobs])store.close();
-        [repository,plugins,jobs]=next;
-        activateStartupPlugins();
-        win.reload();
+        }finally{restoringBackup=false;}
       });
       expose('plugins:upgrade',id=>{
         requirePluginExecution();
@@ -328,9 +447,7 @@ function startDesktop(pluginRoot=join(__dirname,'../../plugins')){
         let candidate,next;
         try{
           candidate=prepareRestore(profile,backup.id,{owner:id,name:plugin.backupDatabase,version:plugin.databaseVersion});
-          const result=spawnSync(process.execPath,[join(__dirname,'migration-worker.mjs'),entry,join(candidate.directory,'plugin-data',id)],{
-            env:{...process.env,ELECTRON_RUN_AS_NODE:'1'},timeout:15000,killSignal:'SIGKILL',stdio:'ignore'});
-          if(result.error||result.status!==0)throw Error('升级失败，原数据已保留');
+          migrateDatabase(entry,join(candidate.directory,'plugin-data',id));
           next=openStores(candidate.directory);
           candidate.commit();
         }catch{
@@ -338,10 +455,11 @@ function startDesktop(pluginRoot=join(__dirname,'../../plugins')){
           candidate?.discard();
           return {failed:true,backupId:backup.id};
         }
-        startupAttempts.clear();startupIssues.clear();notificationIssues.clear();
+        startupAttempts.clear();startingPlugins.clear();startupIssues.clear();notificationIssues.clear();
         services.close();
         for(const store of [repository,plugins,jobs])store.close();
         [repository,plugins,jobs]=next;
+        syncExternal();
         activateStartupPlugins();
         win.reload();
         return '已升级';
@@ -357,9 +475,10 @@ function startDesktop(pluginRoot=join(__dirname,'../../plugins')){
       })));
       expose('jobs:cancel',id=>jobs.cancel(id));
       expose('jobs:list',()=>jobs.list());
-      function resolveJob(request){
+      function resolveJob(request,withFile=false){
         requirePluginExecution();
         const owner=ownerOf(request);
+        requireCapability(owner,withFile?'jobs.submitFile':'jobs.submit');
         const manifest=plugins.list().find(p=>p.id===owner&&p.available);
         const job=manifest?.jobs?.find(job=>job.type===request.type);
         if(!job)throw Error('任务类型不可用');
@@ -370,7 +489,7 @@ function startDesktop(pluginRoot=join(__dirname,'../../plugins')){
         return jobs.submit(owner,job,request.key,request.input);
       });
       expose('jobs:submitFile',async request=>{
-        const {owner,job}=resolveJob(request),broker=services,store=jobs;
+        const {owner,job}=resolveJob(request,true),broker=services,store=jobs;
         const provider=broker.resolveProvider(owner,{...job,input:request.input});
         const {canceled,filePaths}=await dialog.showOpenDialog(win,{title:'为后台任务选择文件',message:`允许 ${provider.name}（${provider.id}）为本次任务读取一个文件，最大 1 MiB。`,properties:['openFile']});
         if(canceled||!filePaths.length)return null;
@@ -380,7 +499,7 @@ function startDesktop(pluginRoot=join(__dirname,'../../plugins')){
           if(error.code==='EFBIG')throw Error('所选文件超过大小限制');
           throw Error('无法读取所选文件，请重新选择');
         }
-        const current=resolveJob(request);
+        const current=resolveJob(request,true);
         if(store!==jobs||broker!==services||owner!==current.owner||broker.resolveProvider(owner,{...current.job,input:request.input}).id!==provider.id)throw Error('任务或处理器已变化');
         return store.submit(owner,current.job,request.key,request.input,bytes);
       });
@@ -431,7 +550,18 @@ function startDesktop(pluginRoot=join(__dirname,'../../plugins')){
       });
     });
     app.on('before-quit',event=>{
-      if(quitConfirmed||!jobs?.list().some(job=>['running','cancel_requested'].includes(job.status)))return;
+      const pendingInstall=installer?.hasPending();
+      const activeJobs=jobs?.list().some(job=>['running','cancel_requested'].includes(job.status));
+      if(pendingInstall&&(!activeJobs&&services?.busy()||restoringBackup)){
+        relaunchArgs=null;
+        event.preventDefault();
+        if(!asking){
+          asking=true;
+          dialog.showMessageBox({type:'info',message:'请等待插件写入完成',detail:'当前插件操作结束后可退出或重启工作台。'}).finally(()=>{asking=false;});
+        }
+        return;
+      }
+      if(quitConfirmed||!activeJobs)return;
       event.preventDefault();
       if(asking)return;
       asking=true;
@@ -443,7 +573,7 @@ function startDesktop(pluginRoot=join(__dirname,'../../plugins')){
     app.on('will-quit',()=>{
       powerMonitor.removeListener('resume',refreshJobViews);
       if(relaunchArgs)app.relaunch({args:relaunchArgs});
-      desktopPreferences?.close();tray?.destroy();jobs?.close();services?.close();repository?.close();plugins?.close();
+      desktopPreferences?.close();tray?.destroy();installer?.close();jobs?.close();services?.close();repository?.close();plugins?.close();
     });
   }
 }

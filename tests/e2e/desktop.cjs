@@ -79,9 +79,10 @@ app.once('browser-window-created',(_event,win)=>{
     try{
       async function togglePlugin(enabled){
         await run("document.querySelector('.manage-link').click()");
-        await until("document.querySelector('[role=switch][aria-label=配色板]:enabled')");
-        await run("document.querySelector('[role=switch][aria-label=配色板]').click()");
-        await until(`document.querySelector('[role=switch][aria-label=配色板]:enabled')?.getAttribute('aria-checked')==='${enabled}'`);
+        const control='[data-plugin-id="fixture.palette"] .plugin-switch:enabled';
+        await until(`document.querySelector('${control}')`);
+        await run(`document.querySelector('${control}').click()`);
+        await until(`document.querySelector('${control}')?.getAttribute('aria-checked')==='${enabled}'`);
         await run("document.querySelector('nav button').click()");
       }
       if(process.argv.includes('--verify-relaunch')){
@@ -155,7 +156,7 @@ app.once('browser-window-created',(_event,win)=>{
         await run("document.querySelector('dialog form').requestSubmit()");
         await until("document.querySelector('h1')?.textContent==='仅在备份之后创建'");
         await run("document.querySelector('.manage-link').click()");
-        await until("document.querySelector('.backup-history summary')");
+        await until("document.querySelector('.backup-history button')");
         await run("document.querySelector('.backup-history summary').click();document.querySelector('.backup-history button').click()");
         const backupFile=join(backups,id,'jobs.sqlite');
         const {readFileSync,appendFileSync,writeFileSync}=require('node:fs');
@@ -258,7 +259,7 @@ app.once('browser-window-created',(_event,win)=>{
       assert.match(await run("Array.from(document.querySelectorAll('.view-choice')).find(b=>b.textContent.includes('配色板')).querySelector('small').textContent"),/浏览配色方案/);
       const pendingModule=Promise.withResolvers();
       const requests=win.webContents.session.webRequest;
-      requests.onBeforeRequest({urls:['file://*/*']},(details,done)=>{
+      requests.onBeforeRequest({urls:['omw://app/*']},(details,done)=>{
         if(/\/assets\/view-[^/]+\.js$/.test(details.url))pendingModule.resolve(done);
         else done({});
       });
@@ -445,8 +446,10 @@ app.once('browser-window-created',(_event,win)=>{
       const firstPid=workers()[0].pid;
       async function toggleCss(enabled){
         await run("document.querySelector('.manage-link').click()");
-        await run("document.querySelector('[role=switch][aria-label^=CSS]').click()");
-        await until(`document.querySelector('[role=switch][aria-label^=CSS]')?.getAttribute('aria-checked')==='${enabled}'`);
+        const control='[data-plugin-id="fixture.css"] .plugin-switch:enabled';
+        await until(`document.querySelector('${control}')`);
+        await run(`document.querySelector('${control}').click()`);
+        await until(`document.querySelector('${control}')?.getAttribute('aria-checked')==='${enabled}'`);
         await run("document.querySelector('nav button').click()");
         await until("document.querySelector('.css-export')");
       }

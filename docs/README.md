@@ -2,6 +2,8 @@
 
 宿主与随包插件的通用设计规则见 [DESIGN.md](../DESIGN.md)。本轮改版从[应用前端 UI 重构方案](plans/frontend-redesign.md)进入，其中列出组合稿、源码落点、兼容策略和产品验收步骤。
 
+插件管理页的最新评审方向见[插件管理 redesign 设计规范](superpowers/specs/2026-11-28-plugin-manager-redesign-design.md)，可直接打开[交互稿](demos/plugin-redesign/plugin-manager.html)检查统一插件列表、详情和安装任务弹窗。产品实施任务与验收边界见[实施计划](superpowers/plans/2026-11-28-plugin-manager-redesign.md)；这些设计文档不代表产品代码已经实施。
+
 
 当前阶段为 M0 插件核心验证。Electron 预览包已支持工作区、递归窗格、插件后台任务和备份恢复。完整 M0 验收与 M1 产品开发进度见[实施计划](plans/implementation.md)，已执行的测试与限制见[运行验证记录](qa/evidence/runtime-progress.md)。
 
@@ -42,3 +44,7 @@
 项目根目录运行 `npm start`。工作台菜单栏的「以安全模式重新启动」可暂时暂停插件，打开插件管理页排查故障。应用已退出时也可运行 `npm start -- --safe-mode`。原工作区与启停偏好保留；明确停用有问题的插件后，在菜单栏选择「重新正常启动」。
 
 [macOS 预览版安装、备份与恢复说明](preview-macos.md)
+
+## 独立插件与安装器
+
+用户已明确下一阶段维护个人插件仓库，并由 CI 自动编译。需求和待评审技术方案见[独立插件 PRD](product/plugin-installation-prd.md)与[ADR-010 技术选型](adr/010-independent-plugin-distribution.md)。实施与验收使用 PI-T00 至 PI-T04、PI-01 至 PI-12 编号，PRD 已审阅通过，技术验证结果与发布验收范围见 [PI 实测记录](qa/evidence/plugin-installation.md)。个人插件仓库已确认为 [omw-plugins](https://github.com/GrainRainAndy/omw-plugins)。

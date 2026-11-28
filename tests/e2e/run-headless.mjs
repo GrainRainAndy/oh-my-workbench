@@ -12,6 +12,7 @@ const release='tests/e2e/release-renderer-headless.mjs';
 const fixtures=existsSync(join(app,'Contents/Resources/app/plugins/fixture-palette'));
 const scenarios=[
   ['源码组件：视图选择与快捷入口',['tests/e2e/view-choices-headless.mjs']],
+  ['源码组件：插件管理',['tests/e2e/plugin-manager-headless.mjs']],
   ['源码组件：日程时间轴',['tests/e2e/calendar-headless.mjs']],
   ...(fixtures?[['验证包：工作区、服务与后台导出',[release,app]]]:[]),
   ['发布包：全天日程与待办恢复',[release,app,'--read-retry']],

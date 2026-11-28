@@ -10,7 +10,8 @@ const bundleVersion=pkg.version.split(/[-+]/,1)[0];
 const dist=join(root,'node_modules/electron/dist');
 if((await readFile(join(dist,'version'),'utf8')).trim()!==pkg.devDependencies.electron)
   throw Error('Electron runtime version differs from the pinned version.');
-const output=join(root,'release');
+const option=name=>process.argv.find(arg=>arg.startsWith(name+'='))?.slice(name.length+1);
+const output=option('--output')||join(root,'release');
 await mkdir(output,{recursive:true});
 const staging=await mkdtemp(join(output,'.stage-'));
 const title='Oh My Workbench';
@@ -26,14 +27,25 @@ try{
     name:pkg.name,productName:title,version:pkg.version,main:pkg.main,type:pkg.type
   },null,2));
   const development=process.argv.includes('--with-fixtures')||process.argv.includes('--performance-fixture');
-  for(const path of ['apps/desktop/main.cjs','apps/desktop/export.cjs','apps/desktop/preload.cjs','apps/desktop/preferences.cjs','apps/desktop/shortcuts.cjs','apps/desktop/credentials.cjs','apps/desktop/service-worker.cjs','apps/desktop/migration-worker.mjs',
-    'apps/desktop/dist','apps/desktop/dist-main','apps/desktop/assets','packages/host-core/src','plugins']){
+  for(const path of ['apps/desktop/main.cjs','apps/desktop/plugin-protocol.cjs','apps/desktop/plugin-installer.cjs','apps/desktop/renderer-settings.cjs','apps/desktop/export.cjs','apps/desktop/preload.cjs','apps/desktop/preferences.cjs','apps/desktop/shortcuts.cjs','apps/desktop/credentials.cjs','apps/desktop/service-worker.cjs','apps/desktop/migration-worker.mjs',
+    'apps/desktop/dist','apps/desktop/dist-main','apps/desktop/assets','packages/host-core/src','packages/sdk/plugin-format.cjs','packages/sdk/plugin-manifest.v1.json','packages/sdk/runtime.mjs','plugins']){
     if(path==='apps/desktop/dist'&&!development){
       execFileSync(join(root,'node_modules/.bin/vite'),['build','apps/desktop','--base','./','--mode','workbench-product','--outDir',join(app,path)],{cwd:root,stdio:'inherit'});
       continue;
     }
     await cp(join(root,path),join(app,path),{recursive:true,filter:src=>(development||!src.startsWith(join(root,'plugins','fixture-')))&&!(/\.(ts|jsx|css)$/.test(src)&&!src.includes('/dist/'))});
   }
+  const packageLock=JSON.parse(await readFile(join(root,'package-lock.json'),'utf8'));
+  const runtimeDependencies=new Set();
+  function includeDependency(name){
+    if(runtimeDependencies.has(name))return;
+    runtimeDependencies.add(name);
+    const locked=packageLock.packages['node_modules/'+name];
+    if(!locked)throw Error('Runtime dependency is missing from lockfile: '+name);
+    for(const child of Object.keys(locked.dependencies??{}))includeDependency(child);
+  }
+  for(const name of ['ajv','semver','yauzl','ipaddr.js'])includeDependency(name);
+  for(const name of runtimeDependencies)await cp(join(root,'node_modules',name),join(app,'node_modules',name),{recursive:true});
   await rename(join(app,'apps/desktop/assets/Workbench.icns'),join(resources,'Workbench.icns'));
   if(process.argv.includes('--performance-fixture')){
     const palette=join(app,'plugins','fixture-palette');
@@ -80,8 +92,8 @@ try{
   await rename(pending,build);
   }finally{await rm(pending,{recursive:true,force:true});}
   const store=join(root,'scripts/release-store.py');
-  execFileSync('python3',[store,'record',basename(build)],{stdio:'inherit'});
-  if(!process.argv.includes('--keep-previous')){
+  if(!option('--output'))execFileSync('python3',[store,'record',basename(build)],{stdio:'inherit'});
+  if(!option('--output')&&!process.argv.includes('--keep-previous')){
     try{execFileSync('python3',[store,'clean'],{stdio:'inherit'});}
     catch{console.warn('轮转未完成。请在可读取进程列表时执行 python3 scripts/release-store.py plan。');}
   }

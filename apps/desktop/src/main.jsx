@@ -1,3 +1,4 @@
+import {externalView} from './ExternalView.jsx';
 import React,{useEffect,useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {edit} from '../../../packages/host-core/src/workspace/operations.ts';
@@ -145,7 +146,7 @@ function App(){
     return ()=>window.removeEventListener('keydown',restore);
   },[zoom]);
   const available=React.useMemo(()=>safeMode?[]:plugins.flatMap(plugin=>{
-    const Component=viewComponents.get(plugin.folder);
+    const Component=plugin.externalView?externalView(plugin.externalView):viewComponents.get(plugin.folder);
     if(!plugin.available||!Component)return [];
     return plugin.views.map(view=>({...view,description:view.description??plugin.description,pluginId:plugin.id,Component}));
   }),[safeMode,plugins]);
@@ -255,6 +256,15 @@ function App(){
     finally{setBusy(false);}
   }
   useEffect(()=>{void loadDesktop();},[]);
+  useEffect(()=>{
+    let active=true,sequence=0;
+    const unsubscribe=window.plugins?.watchIssues?.(async()=>{
+      const ticket=++sequence;
+      try{const latest=await window.plugins.list();if(active&&ticket===sequence)setPlugins(latest);}
+      catch{/* The manager exposes diagnostic read errors. */}
+    });
+    return ()=>{active=false;unsubscribe?.();};
+  },[]);
   function reloadWorkspaces(){
     setBusy(true);
     pendingWrites.current++;
@@ -472,13 +482,14 @@ function App(){
       {error?<><p role="alert">{error}</p><button className="plugin" onClick={loadDesktop}>重新读取</button></>
         :<p role="status">正在载入工作区和插件设置…</p>}
     </section></main>;
-  const returnButton=manager&&<button className="return-workspace" onClick={()=>{
+  function returnToWorkspace(){
     setManager(false);
     requestAnimationFrame(()=>{
       const trigger=managerTrigger.current;
       (trigger?.isConnected&&!trigger.closest('[hidden]')?trigger:document.querySelector('.pane[data-active] .pane-title, .welcome button'))?.focus({preventScroll:true});
     });
-  }}><span aria-hidden="true">← </span>{w?'返回工作区':'返回首页'}</button>;
+  }
+  const returnButton=manager&&<button className="return-workspace" onClick={returnToWorkspace}><span aria-hidden="true">← </span>{w?'返回工作区':'返回首页'}</button>;
   return <div className="app" data-workspace={!!w&&!manager||undefined} data-sidebar-hidden={sidebarHidden||undefined}><a className="skip-navigation" href="#workspace-content" onClick={event=>{event.preventDefault();document.getElementById('workspace-content').focus();}}>跳到主要内容</a><button className="sidebar-control" aria-controls="workbench-navigation" aria-expanded={!sidebarHidden} aria-label={sidebarHidden?'展开侧栏':'收起侧栏'} title={sidebarHidden?'展开侧栏':'收起侧栏'} onClick={()=>{
     localStorage.setItem('workbench.sidebarHidden',String(!sidebarHidden));setSidebarHidden(!sidebarHidden);
   }}><svg aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5"><rect x="2" y="4" width="16" height="12" rx="2"/><path d="M8 4v12"/></svg></button><aside id="workbench-navigation" hidden={sidebarHidden}><div className="brand"><img src={workbenchBrand} alt=""/>Workbench</div><div className="sidehead">工作区<button aria-label="新建工作区" disabled={busy} onClick={()=>setDialog('create')}><ViewIcon kind="add"/></button></div><nav aria-label="工作区列表" onKeyDown={navigateWorkspaceList}>{items.map(x=><button key={x.id} aria-label={x.name} disabled={busy} onContextMenu={e=>showActions(e,x.name,[['打开工作区',()=>beforeLeaving(()=>{setManager(false);setActive(x.id);})],...[['重命名','rename'],['复制工作区','duplicate'],['删除工作区','remove']].map(([label,mode])=>[label,()=>beforeLeaving(()=>{setManager(false);setActive(x.id);setDialog(mode);})])])} aria-current={!manager&&active===x.id?'page':undefined} onClick={()=>{if(manager||active!==x.id)beforeLeaving(()=>{setManager(false);setActive(x.id);});}}><ViewIcon kind="workspace"/><WorkspaceName name={x.name}/></button>)}</nav><footer><div className="host-services" role="group" aria-label="应用服务">
@@ -489,7 +500,7 @@ function App(){
     setActive(notice.workspaceId);setManager(false);setNotice('');
   })}>打开工作区</button>}<button aria-label="关闭提示" onClick={()=>setNotice('')}>×</button></p>}{importError&&<div role="alert" className="workspace-error import-error"><span>{importError}</span><button disabled={busy} onClick={()=>transfer('import')}>重新选择布局文件</button><button aria-label="关闭导入提示" onClick={()=>setImportError('')}>×</button></div>}{error&&<div role="alert" className="workspace-error"><span>{error.replace(/^Error invoking remote method '[^']+': Error: /,'')}</span>
       {!manager&&error.includes('存储空间不足')&&failedLayout&&failedLayout.id===w?.id&&failedLayout.revision===w.revision&&<button disabled={busy} onClick={()=>beforeLeaving(()=>saveLayout(failedLayout),'layout-change')}>重试保存布局</button>}
-      {error.includes('工作区已更新')&&<button disabled={busy} onClick={()=>beforeLeaving(reloadWorkspaces)}>载入最新工作区</button>}</div>}{manager==='jobs'&&<JobCenter plugins={plugins} returnButton={returnButton}/>}{manager===true&&<PluginManager pluginChange={pluginChange} returnButton={returnButton} plugins={plugins} safeMode={safeMode} busy={busy} toggle={toggle}/>}
+      {error.includes('工作区已更新')&&<button disabled={busy} onClick={()=>beforeLeaving(reloadWorkspaces)}>载入最新工作区</button>}</div>}{manager==='jobs'&&<JobCenter plugins={plugins} returnButton={returnButton}/>}{manager===true&&<PluginManager pluginChange={pluginChange} onReturn={returnToWorkspace} plugins={plugins} safeMode={safeMode} busy={busy} toggle={toggle} beforeRestart={proceed=>beforeLeaving(()=>void writes.current.then(proceed),'window-close')}/>}
 {!manager&&!w&&!busy&&!error&&items.length>0&&<section className="welcome imported-workspace"><h1>选择工作区</h1>{items.map(item=><button key={item.id} className="view-choice" onClick={()=>{setActive(item.id);setNotice('');}}>{item.name}</button>)}</section>}
 {!manager&&!w&&!busy&&!error&&items.length===0&&<section className="welcome"><div className="layout-icon" aria-hidden="true"><i/><i/><i/></div><h1>建立你的工作区</h1><div className="welcome-actions"><button className="plugin" onClick={()=>setDialog('create')}>＋ 新建工作区</button><button onClick={()=>transfer('import')}>导入布局</button></div>
     {available.some(view=>view.starter)&&<div className="welcome-starters">{available.filter(view=>view.starter).map(view=>
