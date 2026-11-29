@@ -2,10 +2,13 @@ const {join}=require('node:path');
 const {viewDescriptor}=require('./plugin-protocol.cjs');
 
 const prefix='pluginInstaller.v1:';
+const officialSources=Object.freeze(Object.fromEntries(['calendar','launcher','todo'].map(prefix=>
+  ['workbench.'+prefix,Object.freeze({repo:'grainrainandy/omw-plugins',prefix})])));
 const labels={
   'services.call':'调用声明的插件服务','services.selectFile':'通过系统面板选择单个文件',
   'jobs.submit':'提交后台任务','jobs.submitFile':'选择文件并提交任务','notifications.show':'显示系统通知',
-  'launcher.desktop':'选择及打开已授权的应用和文件夹'
+  'launcher.desktop':'选择及打开已授权的应用和文件夹',
+  'webSession.use':'打开网页并在独立会话中访问所声明的网站'
 };
 const capabilityNames=value=>(value??[]).map(cap=>labels[cap]).join('、')||'无';
 function registerInstaller({dialog,store,expose,getWindow,requireIdle,jobs,requestRestart,safeMode,unavailable}){
@@ -40,6 +43,11 @@ function registerInstaller({dialog,store,expose,getWindow,requireIdle,jobs,reque
     const {url,requestId}=input(['url','requestId'],request);
     return store.prepareDownload(url,requestId);
   });
+  exposeMethod('checkUpdate',request=>store.checkUpdate(input(['pluginId'],request).pluginId));
+  exposeMethod('prepareUpdate',request=>{
+    const {pluginId,token,requestId}=input(['pluginId','token','requestId'],request);
+    return store.prepareUpdate(pluginId,token,requestId);
+  });
   exposeMethod('inspectDownloadRequest',request=>store.inspectDownloadRequest(input(['requestId'],request).requestId));
   exposeMethod('inspectOperation',request=>store.inspect(input(['id'],request).id));
   exposeMethod('confirmInstall',request=>native(async win=>{
@@ -51,18 +59,28 @@ function registerInstaller({dialog,store,expose,getWindow,requireIdle,jobs,reque
     const plugin=plan.plugin;
     const rollback=plan.kind==='rollback';
     const action=rollback?'回退':plan.previousVersion?'更新':'安装';
+    const sourceLabel=source=>source?source.repo+' / '+source.prefix:'未关联更新源';
     const database=plugin.databaseVersion
       ? '数据库版本 '+(plan.previousDatabaseVersion??'尚未安装')+' → '+plugin.databaseVersion+(rollback?'。将检查当前数据版本。':'。升级时保留快照。')
       : '此版本未声明 SQLite 数据库。';
     const detail=['发布者（插件声明） '+plugin.publisher,
       '插件 '+plugin.id+'，版本 '+(plan.previousVersion?plan.previousVersion+' → ':'')+plugin.version,
       '来源 '+(plan.source.host??(rollback?'已保留的包':'所选本地文件')),
+      ...(plan.updateSourceChanged?[
+        '更新源 '+sourceLabel(plan.previousUpdateSource)+' → '+sourceLabel(plan.updateSource),
+        '此版本会接管同一插件的窗格和本地数据。'
+      ]:plan.updateSource?['更新源 '+sourceLabel(plan.updateSource)]:[]),
       '能力 '+capabilityNames(plugin.requestedCapabilities),
+      ...(plugin.webSession?['网页会话 '+plugin.webSession.origins.join('、')]:[]),
       ...(plan.previousVersion?['新增能力 '+capabilityNames(plan.addedCapabilities)]:[]),
       '后台 '+(plugin.backgroundMode==='resident'?'常驻并在启动时运行':plugin.activationEvents?.includes('onAppStart')?'启动时及按需运行':plugin.entrypoints.backend?'按需运行':'没有后台入口'),
       database,'SHA-256 '+plan.digest,
       plan.blocker?'等待必需服务：'+plan.blocker:'重启工作台后生效。'].join('\n\n');
-    return await confirm(win,action+'「'+plugin.name+'」？',detail,'确认'+action)?store.confirm(id,revision):null;
+    if(plan.updateSourceChanged){
+      const transition=sourceLabel(plan.previousUpdateSource)+' → '+sourceLabel(plan.updateSource);
+      if(!await confirm(win,'更换「'+plugin.name+'」的更新源？',transition+'\n\n此版本会接管同一插件的窗格和本地数据。','确认更换更新源'))return null;
+    }
+    return await confirm(win,action+'「'+plugin.name+'」？',detail,'确认'+action)?store.confirm(id,revision,{confirmSourceChange:plan.updateSourceChanged}):null;
   }));
   exposeMethod('cancelOperation',request=>store.cancelOperation(input(['id'],request).id));
   exposeMethod('requestRemoval',request=>native(async win=>{
@@ -102,4 +120,4 @@ function installedDescriptors(store){
     desktopLauncher:pack.manifest.requestedCapabilities?.includes('launcher.desktop')?1:undefined,
     externalView:viewDescriptor(pack),startupIssue:pack.startupIssue}));
 }
-module.exports={registerInstaller,installedDescriptors};
+module.exports={registerInstaller,installedDescriptors,officialSources};

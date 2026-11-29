@@ -137,6 +137,48 @@ function bridge(retryScenario,jobScenario,timedScenario,compactScenario,captureE
     }
     if(compactScenario){
       if(innerWidth!==660||innerHeight!==460)throw Error('Unexpected compact viewport '+innerWidth+'×'+innerHeight);
+      const toggle=await button('.sidebar-control');
+      const sidebar=await button('#workbench-navigation');
+      const toggleIcon=()=>toggle.querySelector('svg').innerHTML;
+      async function expectSidebar(hidden,step){
+        await until(()=>sidebar.hidden===hidden&&toggle.getAttribute('aria-expanded')===String(!hidden))
+          .catch(()=>{throw Error('Sidebar state did not update after '+step);});
+        if(toggle.getAttribute('aria-label')!==(hidden?'展开侧栏':'收起侧栏')||
+          localStorage.getItem('workbench.sidebarHidden')!==String(hidden))
+          throw Error('Sidebar action or saved preference does not match its state');
+      }
+      async function clickToggle(){
+        const box=toggle.getBoundingClientRect();
+        const x=box.x+box.width/2,y=box.y+box.height/2;
+        if(!toggle.contains(document.elementFromPoint(x,y)))throw Error('Sidebar control is covered');
+        await request('compact-click',{x,y});
+      }
+      function checkTitlebar(selector){
+        const control=toggle.getBoundingClientRect();
+        const drag=document.querySelector(selector).getBoundingClientRect();
+        if(drag.width===0||drag.height===0||control.right>drag.left&&control.bottom>drag.top&&
+          control.left<drag.right&&control.top<drag.bottom){
+          throw Error('Sidebar toggle overlaps '+selector+' at x='+control.x+'–'+control.right+
+            ' and y='+control.y+'–'+control.bottom);
+        }
+      }
+      if(!sessionStorage.getItem('compact-sidebar-reload')){
+        await clickToggle();
+        await expectSidebar(true,'welcome click');
+        checkTitlebar('.window-drag-region');
+        sessionStorage.setItem('compact-sidebar-reload','true');
+        location.reload();return;
+      }
+      await expectSidebar(true,'reload');
+      checkTitlebar('.window-drag-region');
+      const expandIcon=toggleIcon();
+      document.querySelector('.skip-navigation').focus();
+      await request('compact-key',{key:'Tab',code:'Tab',windowsVirtualKeyCode:9});
+      if(document.activeElement!==toggle)throw Error('Hidden sidebar control is outside the tab order');
+      await request('compact-key',{key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
+      await expectSidebar(false,'Enter');
+      if(toggleIcon()===expandIcon||document.activeElement!==toggle)
+        throw Error('Sidebar icon did not change or control lost focus on expand');
       const menu=await button('.sidehead button');
       const mark=document.querySelector('.brand img');
       if(!mark||mark.alt!=='')throw Error('Sidebar is missing the app mark');
@@ -152,6 +194,12 @@ function bridge(retryScenario,jobScenario,timedScenario,compactScenario,captureE
       dialog.querySelector('form').requestSubmit();
       const choice=await button('.pane[data-active] .view-choice:enabled');
       await until(()=>document.activeElement===choice);
+      await clickToggle();
+      await expectSidebar(true,'workspace collapse');
+      checkTitlebar('main > .heading');
+      if(captureEvidence)await request('capture',{name:'compact-sidebar-collapsed',width:660,height:460});
+      await clickToggle();
+      await expectSidebar(false,'workspace expand');
       const tools=()=>Array.from(document.querySelectorAll('.panehead .actions'));
       const tooltip=(bar,name)=>bar.querySelector('button[aria-label="'+name+'"]');
       for(const [index,label] of [[0,'左右切分'],[0,'上下切分'],[2,'上下切分'],
@@ -1193,6 +1241,13 @@ const server=createServer(async(req,res)=>{
           await withBrowserPage(async send=>{
             for(const type of ['keyDown','keyUp'])
               await send('Input.dispatchKeyEvent',{type,key:'Tab',code:'Tab',windowsVirtualKeyCode:9});
+          });
+          break;
+        case 'compact-click':
+          assert.ok(compactScenario);
+          await withBrowserPage(async send=>{
+            for(const type of ['mousePressed','mouseReleased'])
+              await send('Input.dispatchMouseEvent',{type,...input,button:'left',clickCount:1});
           });
           break;
         case 'compact-key':

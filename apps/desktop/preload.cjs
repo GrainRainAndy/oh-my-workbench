@@ -61,11 +61,17 @@ contextBridge.exposeInMainWorld('desktopLauncher',{
   icon:request=>ipcRenderer.invoke('launcher:icon',request),
   open:request=>ipcRenderer.invoke('launcher:open',request)
 });
+contextBridge.exposeInMainWorld('pluginWebSession',{
+  open:request=>ipcRenderer.invoke('webSession.v1:open',request),
+  clear:request=>ipcRenderer.invoke('webSession.v1:clear',request)
+});
 
 const installerChannel='pluginInstaller.v1:';
 contextBridge.exposeInMainWorld('pluginInstaller',{
   chooseLocalPackage:()=>ipcRenderer.invoke(installerChannel+'chooseLocalPackage'),
   prepareDownload:(url,requestId)=>ipcRenderer.invoke(installerChannel+'prepareDownload',{url,requestId}),
+  checkUpdate:pluginId=>ipcRenderer.invoke(installerChannel+'checkUpdate',{pluginId}),
+  prepareUpdate:(pluginId,token,requestId)=>ipcRenderer.invoke(installerChannel+'prepareUpdate',{pluginId,token,requestId}),
   inspectDownloadRequest:requestId=>ipcRenderer.invoke(installerChannel+'inspectDownloadRequest',{requestId}),
   inspectOperation:id=>ipcRenderer.invoke(installerChannel+'inspectOperation',{id}),
   confirmInstall:(id,revision)=>ipcRenderer.invoke(installerChannel+'confirmInstall',{id,revision}),

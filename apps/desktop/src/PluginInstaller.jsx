@@ -14,25 +14,33 @@ export const unfinishedInstallation=operation=>!operation.duplicate&&unfinished.
 function OperationSummary({operation,plugins}){
   const plugin=operation.plugin;
   if(!plugin)return null;
+  const {updateSource,previousUpdateSource,updateSourceChanged}=operation;
   const current=operation.previousVersion??plugins.find(item=>item.id===plugin.id)?.version;
   const update=valid(current)&&valid(plugin.version)&&gt(plugin.version,current);
   return <>
     <h3>{operation.kind==='rollback'?'回退':update?'更新':'安装'} {plugin.name}</h3>
     <dl className="installation-details">
+      <div><dt>插件 ID</dt><dd>{plugin.id}</dd></div>
       <div><dt>版本</dt><dd>{current&&current!==plugin.version?current+' → ':''}{plugin.version}</dd></div>
       {plugin.publisher&&<div><dt>发布者（插件声明）</dt><dd>{plugin.publisher}</dd></div>}
       {operation.source?.host&&<div><dt>下载主机</dt><dd>{operation.source.host}</dd></div>}
+      {updateSourceChanged&&<div><dt>原更新源</dt><dd>{previousUpdateSource
+        ?previousUpdateSource.repo+' · '+previousUpdateSource.prefix:'未关联更新源'}</dd></div>}
+      {(updateSource||updateSourceChanged)&&<div><dt>{updateSourceChanged?'新更新源':'更新源'}</dt><dd>{updateSource
+        ?updateSource.repo+' · '+updateSource.prefix:'未关联更新源'}</dd></div>}
       <div><dt>兼容性</dt><dd>{operation.blocker??'包格式与宿主兼容性检查已通过'}</dd></div>
       <div><dt>请求的能力</dt><dd>{plugin.requestedCapabilities?.join('、')||'无'}</dd></div>
       {operation.addedCapabilities?.length>0&&<div><dt>新增能力</dt><dd>{operation.addedCapabilities.join('、')}</dd></div>}
       <div><dt>后台行为</dt><dd>{plugin.backgroundMode==='resident'?'常驻后台':plugin.activationEvents?.includes('onAppStart')?'启动时运行':plugin.entrypoints?.backend?'按需运行':'无后台入口'}</dd></div>
       {plugin.databaseVersion&&<div><dt>数据版本</dt><dd>{operation.previousDatabaseVersion?operation.previousDatabaseVersion+' → ':''}{plugin.databaseVersion}</dd></div>}
     </dl>
+    {updateSourceChanged&&<p id="install-source-change">{updateSource
+      ?'重启后，手动检查此插件的更新将使用新来源。':'重启后将取消关联，无法直接检查此插件的更新。'}</p>}
     {update&&<p className="installation-notes">{operation.releaseNotes||'作者未提供更新说明'}</p>}
   </>;
 }
 
-export default function PluginInstaller({installer,plugins,open,onClose,taskId,selectTask,beforeRestart,trigger}){
+export default function PluginInstaller({installer,plugins,open,onClose,taskId,selectTask,beforeRestart,trigger,fallbackTrigger,onRetryUpdate}){
   const {api,state,url,setUrl,busy,error,unknown,run,download,reconcile}=installer;
   const dialog=useRef(null);
   const [confirmCancellation,setConfirmCancellation]=useState(null);
@@ -51,9 +59,10 @@ export default function PluginInstaller({installer,plugins,open,onClose,taskId,s
     element.showModal();
     return ()=>{
       if(element.open)element.close();
-      trigger.current?.focus({preventScroll:true});
+      const target=trigger.current;
+      (target?.isConnected&&!target.disabled?target:fallbackTrigger.current)?.focus({preventScroll:true});
     };
-  },[open,trigger]);
+  },[open,trigger,fallbackTrigger]);
   useLayoutEffect(()=>{
     if(!open)return;
     const element=dialog.current;
@@ -116,7 +125,7 @@ export default function PluginInstaller({installer,plugins,open,onClose,taskId,s
       {unknown?<button type="button" onClick={()=>selectTask(null)}>返回核对</button>:!operations.some(unfinishedInstallation)&&<button type="button" onClick={()=>selectTask(null)}>安装其他插件</button>}
     </>:source?<>
       <form className="install-source-form" onSubmit={submit}>
-        <label htmlFor="plugin-asset-url">Release 资产地址</label>
+        <label htmlFor="plugin-asset-url">GitHub Release 页面或 .omwplugin 资产地址</label>
         <input id="plugin-asset-url" type="url" value={url} onChange={event=>setUrl(event.target.value)}
           disabled={!ready||busy} placeholder="https://…/插件.omwplugin" maxLength={8192} required
           onKeyDown={event=>{if(event.key==='Enter'&&(event.nativeEvent.isComposing||event.keyCode===229))event.preventDefault();}}/>
@@ -133,7 +142,7 @@ export default function PluginInstaller({installer,plugins,open,onClose,taskId,s
       {phase==='receiving'&&<progress aria-label={(operation.plugin?.name??'插件包')+'接收进度'}
         max={operation.total||undefined} value={operation.total?operation.bytes??0:undefined}/>}
       {operation.reason&&<p>{operation.reason}</p>}
-      {phase==='failed'&&<p>请检查来源或可用空间。可以返回来源重试。</p>}
+      {phase==='failed'&&<p>{operation.onlineUpdate?'请检查更新源或可用空间。可以返回插件详情重试。':'请检查来源或可用空间。可以返回来源重试。'}</p>}
       <p className="install-operation-id">操作 ID {operation.id}</p>
       {confirmCancel&&<p role="status">取消这项安装任务？</p>}
       <div className="install-actions">
@@ -150,14 +159,22 @@ export default function PluginInstaller({installer,plugins,open,onClose,taskId,s
           onClick={()=>setConfirmCancellation(operation.id)}>取消安装</button>}
         {phase==='awaitingConfirmation'&&<button type="button" id="confirm-install-operation" data-task-focus className="plugin"
           disabled={busy||confirmCancel||operation.cannotConfirm} onClick={()=>
-            run(api=>api.confirmInstall(operation.id,operation.revision),{id:operation.id,track:true})}>确认并继续</button>}
+            run(api=>api.confirmInstall(operation.id,operation.revision),{id:operation.id,track:true})}
+          aria-describedby={operation.updateSourceChanged?'install-source-change':undefined}>{operation.updateSourceChanged
+            ?operation.updateSource?'继续确认更换更新源':'继续确认取消关联':'确认并继续'}</button>}
         {phase==='pendingRestart'&&!operation.duplicate&&<>
           <button type="button" onClick={close}>稍后重启</button>
           {operation.plugin&&<button type="button" disabled={busy} onClick={()=>
             run(api=>api.cancelPending(operation.plugin.id,state.revision),{id:operation.id,track:true})}>取消待生效操作</button>}
           <button type="button" className="plugin" disabled={busy} onClick={restart}>重启工作台</button>
         </>}
-        {phase==='failed'&&!otherTask&&<button type="button" id="retry-install-operation" data-task-focus onClick={()=>selectTask(null)}>返回来源并重试</button>}
+        {phase==='failed'&&!otherTask&&<button type="button" id="retry-install-operation" data-task-focus onClick={()=>{
+          if(operation.onlineUpdate){
+            const id=operation.expectedPluginId??operation.plugin?.id;
+            if(id)onRetryUpdate(id);
+            close();
+          }else selectTask(null);
+        }}>{operation.onlineUpdate?'返回插件详情并重试':'返回来源并重试'}</button>}
         {['active','removed'].includes(phase)&&<button type="button" data-task-focus onClick={close}>完成</button>}
       </div>
     </section>:<p role="status">正在读取安装任务。<button type="button" onClick={()=>reconcile(taskId)}>核对安装状态</button></p>}

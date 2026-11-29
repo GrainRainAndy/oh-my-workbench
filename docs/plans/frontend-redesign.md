@@ -10,6 +10,10 @@
 
 全局桌面设置继续由侧栏打开。宿主已提供可选插件设置壳，现有插件尚无设置贡献。安装沿用主进程的原生确认授权。真实更新检查和公开设置贡献契约待评审，原生验收待独立图形会话。[产品验证记录](../qa/evidence/runtime-progress.md#插件管理页-redesign)。
 
+## 侧栏收起与重新展开
+
+侧栏切换按钮固定在窗口左上角。收起侧栏时，欢迎页的窗口拖拽区与工作区标题从按钮右侧开始。按钮图标和可访问名称随展开状态变化，收起状态可在重载后通过按钮或键盘恢复。[验收记录](../qa/evidence/runtime-progress.md#侧栏重新展开)
+
 ## macOS 图标与快捷入口空状态
 
 应用图标在白底上用深蓝、雾蓝和暖琥珀色表现三窗格。应用内左上角使用同一图形的 64 px 输出。菜单栏用相同窗格轮廓的单色模板图像，由 macOS 随菜单栏外观着色。资源由 `swift scripts/render-macos-icons.swift <输出目录>` 导出。用 `iconutil -c icns <输出目录>/Workbench.iconset` 生成应用图标，更新 `apps/desktop/assets/` 下的系统图标以及 `apps/desktop/src/WorkbenchBrand.png`。[白底配色验收](../qa/evidence/runtime-progress.md#应用图标白底配色) · [侧栏品牌图标验收](../qa/evidence/runtime-progress.md#同步侧栏品牌图标)

@@ -93,6 +93,33 @@ test('service array contracts reject holes in both directions and dispatch the v
   }finally{broker.close();}
 });
 
+test('a timed-out service releases its worker even while waiting for a web session response',async()=>{
+  const {createServices}=await import('../../packages/host-core/src/runtime/services.cjs');
+  const service={id:'web',version:'1',methods:{read:{input:'string',output:'string'}}};
+  const plugin={id:'example',enabled:true,usesServices:[service],services:[service],requestedCapabilities:['webSession.use']};
+  let aborted=0;
+  const broker=createServices({plugins:{list:()=>[plugin]},requestWebSession:(_owner,_request,signal)=>
+    new Promise((_,reject)=>signal.addEventListener('abort',()=>{aborted++;reject(signal.reason);},{once:true})),fork(){
+    const child=new EventEmitter();
+    child.kill=()=>{};
+    child.postMessage=message=>queueMicrotask(()=>{
+      if(message.type==='web-session-response')child.emit('message',{id:message.id,error:true});
+      else child.emit('message',{type:'web-session-request',id:message.id,request:{url:'https://example.test'}});
+    });
+    queueMicrotask(()=>child.emit('message',{ready:true}));
+    return child;
+  }});
+  try{
+    const call=()=>broker.call(plugin.id,{service:'web',version:'1',method:'read',input:''},null,null,null,20);
+    for(let attempt=0;attempt<2;attempt++){
+      await assert.rejects(call(),/服务响应超时/);
+      await new Promise(resolve=>setImmediate(resolve));
+      assert.equal(broker.busy(),false);
+    }
+    assert.equal(aborted,2);
+  }finally{broker.close();}
+});
+
 test('notifications require a live enabled provider with declared capability',async()=>{
   const {createServices}=await import('../../packages/host-core/src/runtime/services.cjs');
   const owner={id:'example',name:'示例',enabled:true};

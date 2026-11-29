@@ -46,6 +46,13 @@ function validateManifest(manifest,files,platform){
   if((manifest.styles??[]).some(path=>!ui.has(path)||extname(path)!=='.css'))throw Error('插件样式无效');
   if((manifest.services?.length||manifest.activationEvents?.length||capabilities.has('notifications.show'))&&!backend)
     throw Error('插件后台入口缺失');
+  const session=manifest.webSession;
+  if(Boolean(session)!==capabilities.has('webSession.use')||session&&(!view||
+    (session.requests.length&&!backend)||semver.intersects(manifest.hostApi,'<1.2.0')||
+    session.origins.some(origin=>!/^https:\/\//.test(origin)||URL.parse(origin)?.origin!==origin)||
+    session.requests.some(route=>!session.origins.includes(route.origin)||
+      !/^\/(?:[\w.~-]+\/)*[\w.~-]+\/?$/.test(route.path)||route.path.split('/').some(part=>part==='.'||part==='..'))))
+    throw Error('插件网页会话声明无效');
   if(manifest.backgroundMode==='resident'&&(!manifest.description?.trim()||!manifest.activationEvents?.includes('onAppStart')))
     throw Error('常驻后台需要说明用途并声明启动事件');
   if(Boolean(manifest.databaseVersion)!==Boolean(migrate)||Boolean(manifest.databaseVersion)!==Boolean(manifest.backupDatabase))

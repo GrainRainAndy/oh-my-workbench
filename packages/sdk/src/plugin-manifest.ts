@@ -6,7 +6,8 @@ export type PluginCapability =
   | 'jobs.submit'
   | 'jobs.submitFile'
   | 'notifications.show'
-  | 'launcher.desktop';
+  | 'launcher.desktop'
+  | 'webSession.use';
 
 /** Version 1 author and packaged manifest. The build tool resolves author entrypoints to package paths. */
 export interface IndependentPluginManifest {
@@ -48,6 +49,7 @@ export interface IndependentPluginManifest {
   backgroundMode?: 'on-demand' | 'resident';
   activationEvents?: Array<'onAppStart'>;
   requestedCapabilities?: PluginCapability[];
+  webSession?: {origins: string[]; requests: Array<{origin: string; path: string; methods: Array<'GET' | 'POST'>}>};
   databaseVersion?: number;
   backupDatabase?: string;
 }

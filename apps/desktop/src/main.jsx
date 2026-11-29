@@ -449,7 +449,10 @@ function App(){
       {w.layout.type==='split'&&<button className="zoom-pane" aria-label={zoom===node.paneId?'还原窗格':'放大窗格'} title={zoom===node.paneId?'还原窗格 (Esc)':'放大窗格'} aria-pressed={zoom===node.paneId} onClick={()=>setZoom(zoom===node.paneId?null:node.paneId)}><ViewIcon kind={zoom===node.paneId?'restore':'maximize'}/></button>}
       <button disabled={busy} aria-label="窗格操作" title="窗格操作" aria-haspopup="dialog" onClick={()=>setOptions(node)}><ViewIcon kind="more"/></button>
       <button disabled={busy} title="关闭窗格" aria-label="关闭窗格" onClick={()=>modify(node.paneId,{kind:'close'})}><ViewIcon kind="close"/></button></div></div>
-    <div className="pane-body">{Component?<ViewBoundary key={v.id} title={plugin.title} manage={()=>openManager(true)}><React.Suspense fallback={<p className="pane-loading" role="status">正在加载视图…</p>}><Component launcher={installed?.desktopLauncher===1?{
+    <div className="pane-body">{Component?<ViewBoundary key={v.id} title={plugin.title} manage={()=>openManager(true)}><React.Suspense fallback={<p className="pane-loading" role="status">正在加载视图…</p>}><Component webSession={installed?.webSession&&window.pluginWebSession?{
+      open:url=>window.pluginWebSession.open({workspaceId:w.id,viewId:v.id,url}),
+      clear:()=>window.pluginWebSession.clear({workspaceId:w.id,viewId:v.id})
+    }:undefined} launcher={installed?.desktopLauncher===1?{
       views:available.filter(p=>p.pluginId!==v.pluginId).map(({pluginId,type,title,icon})=>({pluginId,type,title,icon})),
       openView:(id,type,placement)=>{
         const target=available.find(p=>p.pluginId===id&&p.type===type);
@@ -490,9 +493,20 @@ function App(){
     });
   }
   const returnButton=manager&&<button className="return-workspace" onClick={returnToWorkspace}><span aria-hidden="true">← </span>{w?'返回工作区':'返回首页'}</button>;
-  return <div className="app" data-workspace={!!w&&!manager||undefined} data-sidebar-hidden={sidebarHidden||undefined}><a className="skip-navigation" href="#workspace-content" onClick={event=>{event.preventDefault();document.getElementById('workspace-content').focus();}}>跳到主要内容</a><button className="sidebar-control" aria-controls="workbench-navigation" aria-expanded={!sidebarHidden} aria-label={sidebarHidden?'展开侧栏':'收起侧栏'} title={sidebarHidden?'展开侧栏':'收起侧栏'} onClick={()=>{
-    localStorage.setItem('workbench.sidebarHidden',String(!sidebarHidden));setSidebarHidden(!sidebarHidden);
-  }}><svg aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5"><rect x="2" y="4" width="16" height="12" rx="2"/><path d="M8 4v12"/></svg></button><aside id="workbench-navigation" hidden={sidebarHidden}><div className="brand"><img src={workbenchBrand} alt=""/>Workbench</div><div className="sidehead">工作区<button aria-label="新建工作区" disabled={busy} onClick={()=>setDialog('create')}><ViewIcon kind="add"/></button></div><nav aria-label="工作区列表" onKeyDown={navigateWorkspaceList}>{items.map(x=><button key={x.id} aria-label={x.name} disabled={busy} onContextMenu={e=>showActions(e,x.name,[['打开工作区',()=>beforeLeaving(()=>{setManager(false);setActive(x.id);})],...[['重命名','rename'],['复制工作区','duplicate'],['删除工作区','remove']].map(([label,mode])=>[label,()=>beforeLeaving(()=>{setManager(false);setActive(x.id);setDialog(mode);})])])} aria-current={!manager&&active===x.id?'page':undefined} onClick={()=>{if(manager||active!==x.id)beforeLeaving(()=>{setManager(false);setActive(x.id);});}}><ViewIcon kind="workspace"/><WorkspaceName name={x.name}/></button>)}</nav><footer><div className="host-services" role="group" aria-label="应用服务">
+  return <div className="app" data-workspace={!!w&&!manager||undefined} data-sidebar-hidden={sidebarHidden||undefined}><a className="skip-navigation" href="#workspace-content" onClick={event=>{event.preventDefault();document.getElementById('workspace-content').focus();}}>跳到主要内容</a>
+    <button type="button" className="sidebar-control" aria-controls="workbench-navigation" aria-expanded={!sidebarHidden}
+      aria-label={sidebarHidden?'展开侧栏':'收起侧栏'} title={sidebarHidden?'展开侧栏':'收起侧栏'} onClick={()=>{
+        localStorage.setItem('workbench.sidebarHidden',String(!sidebarHidden));
+        setSidebarHidden(!sidebarHidden);
+      }}>
+      <svg aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor"
+        strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+        <rect x="2" y="4" width="16" height="12" rx="2"/>
+        <path d="M7 4v12"/>
+        <path d={sidebarHidden?'m11 7.5 2.5 2.5-2.5 2.5':'m13.5 7.5-2.5 2.5 2.5 2.5'}/>
+      </svg>
+    </button>
+    <aside id="workbench-navigation" hidden={sidebarHidden}><div className="brand"><img src={workbenchBrand} alt=""/>Workbench</div><div className="sidehead">工作区<button aria-label="新建工作区" disabled={busy} onClick={()=>setDialog('create')}><ViewIcon kind="add"/></button></div><nav aria-label="工作区列表" onKeyDown={navigateWorkspaceList}>{items.map(x=><button key={x.id} aria-label={x.name} disabled={busy} onContextMenu={e=>showActions(e,x.name,[['打开工作区',()=>beforeLeaving(()=>{setManager(false);setActive(x.id);})],...[['重命名','rename'],['复制工作区','duplicate'],['删除工作区','remove']].map(([label,mode])=>[label,()=>beforeLeaving(()=>{setManager(false);setActive(x.id);setDialog(mode);})])])} aria-current={!manager&&active===x.id?'page':undefined} onClick={()=>{if(manager||active!==x.id)beforeLeaving(()=>{setManager(false);setActive(x.id);});}}><ViewIcon kind="workspace"/><WorkspaceName name={x.name}/></button>)}</nav><footer><div className="host-services" role="group" aria-label="应用服务">
       <button className="manage-link" aria-pressed={manager===true} onClick={event=>openManager(true,event.currentTarget)}><ViewIcon kind="plugins"/>插件管理</button>
       <button className="jobs-link" aria-pressed={manager==='jobs'} onClick={event=>openManager('jobs',event.currentTarget)}><ViewIcon kind="jobs"/>任务中心</button>
       <button className="settings-link" aria-haspopup="dialog" onClick={()=>setSettingsOpen(true)}><ViewIcon kind="settings"/>桌面设置</button>

@@ -24,6 +24,7 @@
 - [校准 PRD](product/prd.md)
 - [需求决策记录](product/decisions.md)
 - [THU 校园接口调研（网络学堂只读数据面）](product/thu-campus-api-survey.md)
+- [Connect to THU 独立插件规格](product/connect-to-thu.md)
 - [整体架构与生命周期](architecture/overview.md)
 - [插件运行与信任](architecture/plugin-trust.md)
 - [SDK 契约与可运行的插件示例](architecture/sdk.md#在预览包中运行-sdk-示例)
@@ -48,4 +49,4 @@
 
 ## 独立插件与安装器
 
-用户已明确下一阶段维护个人插件仓库，并由 CI 自动编译。需求和待评审技术方案见[独立插件 PRD](product/plugin-installation-prd.md)与[ADR-010 技术选型](adr/010-independent-plugin-distribution.md)。实施与验收使用 PI-T00 至 PI-T04、PI-01 至 PI-12 编号，PRD 已审阅通过，技术验证结果与发布验收范围见 [PI 实测记录](qa/evidence/plugin-installation.md)。个人插件仓库已确认为 [omw-plugins](https://github.com/GrainRainAndy/omw-plugins)。
+个人插件仓库 [omw-plugins](https://github.com/GrainRainAndy/omw-plugins) 由 CI 编译和发布插件包。独立插件安装及按插件绑定更新源的需求见[独立插件 PRD](product/plugin-installation-prd.md)和[ADR-010 技术选型](adr/010-independent-plugin-distribution.md)。实施与验收覆盖 PI-01 至 PI-15，技术验证结果见 [PI 实测记录](qa/evidence/plugin-installation.md)。

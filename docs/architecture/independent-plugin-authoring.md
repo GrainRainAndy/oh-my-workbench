@@ -16,7 +16,7 @@ npm test
 
 模板包含日程、快捷入口、待办、独立工具 tarball、锁文件和标签发布工作流。开发视图可引用 `react`、`@omw/sdk`、`@omw/ui-kit`，业务调用使用 `ViewProps` 的能力。样式由作者工具限定在插件容器内。后台声明 `dist/node` 入口，UI 的入口、动态分块、样式和资源落在 `dist/ui`。
 
-只导出作者工具时，在宿主仓库运行 `node scripts/export-plugin-tools.mjs`。默认输出为 `OhMyWorkbench/release/plugin-tools/omw-plugin-tools-2.1.0.tgz`。将工具包放入作者仓库的 `vendor/`，并在锁文件中固定版本。
+只导出作者工具时，在宿主仓库运行 `node scripts/export-plugin-tools.mjs`。默认输出为 `OhMyWorkbench/release/plugin-tools/omw-plugin-tools-2.2.0.tgz`。将工具包放入作者仓库的 `vendor/`，并在锁文件中固定版本。
 
 日程、快捷入口、待办的独立版本位于 [GrainRainAndy/omw-plugins](https://github.com/GrainRainAndy/omw-plugins/releases)。三项都需要支持宿主 API 1.1 的工作台，沿用随包插件 ID 和本地数据。
 

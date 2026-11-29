@@ -57,13 +57,19 @@ export function usePluginInstaller(){
     }
   }
 
-  function download(event){
-    event.preventDefault();
-    if(!url.trim())return;
+  function trackedDownload(action){
     const requestId=crypto.randomUUID();
-    return run(api=>api.prepareDownload(url.trim(),requestId),{
+    return run(api=>action(api,requestId),{
       track:true,findOperation:api=>api.inspectDownloadRequest?.(requestId)
     });
+  }
+  function download(event){
+    event.preventDefault();
+    const source=url.trim();
+    if(source)return trackedDownload((api,requestId)=>api.prepareDownload(source,requestId));
+  }
+  function prepareUpdate(pluginId,token){
+    return trackedDownload((api,requestId)=>api.prepareUpdate(pluginId,token,requestId));
   }
   async function reconcile(id){
     if(!api||running.current)return;
@@ -89,5 +95,5 @@ export function usePluginInstaller(){
       setBusy(false);
     }
   }
-  return {api,state,busy,error,unknown,url,setUrl,run,download,reconcile};
+  return {api,state,busy,error,unknown,url,setUrl,run,download,prepareUpdate,reconcile};
 }

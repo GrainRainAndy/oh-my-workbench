@@ -1215,6 +1215,14 @@ tpVe6q 使用包验证快捷入口单击原位替换、保存失败后重试保�
 - `npm test` 93 项通过，覆盖跨列位移、真实日期边界与反向接手。`npm run package:mac -- --keep-previous` 成功，严格签名校验通过。
 - 针对 Us3l7n 的 `npm run test:headless` 6 组通过。包内回归验证一次横滚前后各跨三天、第一次保存挂起时接收并持久化下一次横滑、跨两列鼠标拖动、跨月与跨年列对齐、保存失败回退与草稿取消。日期头、全天行和小时块同步，保留纵向位置和固定时间刻度。实体触控板手感待前台实测。
 
+## 侧栏重新展开
+
+2026-11-26，macOS 27.0.1（26A434）arm64。[本地修复预览 SApS8j](<../../../release/macos-arm64-SApS8j/Oh My Workbench.app>)。
+
+- 在 v0.1.0-rc.1 的包内渲染资源中复现侧栏收起后切换按钮与窗口拖拽区重叠。修复版在欢迎页与工作区均为按钮预留独立位置，收起状态显示展开图标。[Electron 的窗口拖拽说明](https://www.electronjs.org/docs/latest/tutorial/custom-window-interactions)
+- `npm test` 93 项通过，`npm run package:mac -- --keep-previous` 与严格签名校验通过。`npm run test:headless` 6 组通过。660 × 460 包内回归通过 Chrome 调试协议按坐标点击，并验证收起、重载后用 Tab 和 Enter 展开、长标题下再次点击展开，以及焦点保持。[收起状态截图](sidebar-reopen-SApS8j/compact-sidebar-collapsed.png)
+- macOS 前台窗口的原生点击与拖拽命中仍待独立图形会话实测。
+
 ## 插件管理页 redesign
 
 2026-11-28，Mac17,3，macOS 27.0.1（26A434），arm64，Electron 45.3.4。构建取自 Git 基线 `922f022` 和当时的未提交工作树。[本地产品包 dhpJXn](<../../../release/macos-arm64-dhpJXn/Oh My Workbench.app>)。[实施计划](../../superpowers/plans/2026-11-28-plugin-manager-redesign.md)。

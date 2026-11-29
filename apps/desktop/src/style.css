@@ -78,7 +78,8 @@
 .workspace-error button{color:var(--wb-accent-text);font-weight:600;text-decoration:underline}
 .empty .view-choices{display:grid;gap:7px;width:min(330px,100%);margin:10px auto 0}
 .empty .view-choice{display:flex;align-items:center;justify-content:space-between;gap:10px;text-align:left;width:100%;margin:0;padding:9px 12px;color:var(--wb-text);background:var(--wb-surface);border:1px solid var(--wb-line)}
-.empty .view-choice:hover,.empty .view-choice:focus-visible{background:var(--wb-selection);border-color:var(--wb-accent-text)}
+.empty .view-choice:enabled:hover{background:var(--wb-neutral);border-color:var(--wb-line)}
+.empty .view-choice:enabled:focus-visible{background:var(--wb-selection);border-color:var(--wb-accent-text)}
 .choice-content{display:grid;gap:2px;min-width:0}
 .choice-content small{font-size:12px;font-weight:400;color:var(--wb-muted);line-height:1.45}
 @container(max-width:260px){.empty .view-choice{padding:6px 9px}}
@@ -199,11 +200,17 @@ dialog{border-radius:var(--wb-dialog-radius)}
 button,input,select,textarea{border-radius:var(--wb-control-radius)}
 .panehead{gap:var(--wb-space-2)}
 :root{--wb-pane-inset:clamp(12px,3cqi,24px);--wb-divider:color-mix(in srgb,var(--wb-line) 65%,transparent)}
-.sidebar-control{position:absolute;z-index:2;top:3px;left:82px;width:30px;height:25px;display:grid;place-items:center;color:var(--wb-muted);-webkit-app-region:no-drag}
+.app{--wb-sidebar-control-left:82px;--wb-sidebar-control-width:32px}
+.sidebar-control{position:absolute;z-index:2;top:10px;left:var(--wb-sidebar-control-left);width:var(--wb-sidebar-control-width);
+  height:26px;padding:0;display:grid;place-items:center;color:var(--wb-muted);-webkit-app-region:no-drag}
+.sidebar-control[aria-expanded=false]{background:var(--wb-neutral)}
 .sidebar-control:hover{background:var(--wb-hover);color:var(--wb-text)}
 .app[data-sidebar-hidden]{grid-template-columns:minmax(0,1fr)}
 #workbench-navigation[hidden]{display:none}
-.app[data-sidebar-hidden] .window-drag-region{min-height:32px}
+/* Keep the native drag rectangles clear of the sidebar button in the single-column layout. */
+.app[data-sidebar-hidden]>main>:is(.window-drag-region,.heading){
+  margin-inline-start:calc(var(--wb-sidebar-control-left) + var(--wb-sidebar-control-width))
+}
 .brand{padding-bottom:24px}
 .panehead{border-color:var(--wb-divider)}
 .pane[data-active]>.panehead{box-shadow:none}
@@ -225,7 +232,7 @@ button,input,select,textarea{border-radius:var(--wb-control-radius)}
 .choice-icon{display:grid;place-items:center;flex:none;width:30px;height:30px;background:var(--wb-subtle);border-radius:6px;color:var(--wb-muted)}
 .choice-icon svg{width:18px;height:18px}
 .choice-content{overflow-wrap:anywhere}
-.pane-chooser .view-choice:hover .choice-icon,.pane-chooser .view-choice:focus-visible .choice-icon{background:var(--wb-selection);color:var(--wb-accent-text)}
+.pane-chooser .view-choice:focus-visible .choice-icon{background:var(--wb-selection);color:var(--wb-accent-text)}
 @media(max-height:540px){@container(min-width:370px){.pane-chooser .view-choices{grid-template-columns:repeat(2,minmax(0,1fr))}}}
 .plugin-read-error{display:flex;align-items:center;justify-content:space-between;gap:var(--wb-space-2);padding:8px 12px;margin-bottom:var(--wb-space-2);border-radius:var(--wb-control-radius)}
 .plugin-read-error button{color:var(--wb-text);text-decoration:underline;text-underline-offset:2px}
@@ -285,7 +292,6 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 .brand{padding:6px 9px 23px;gap:9px;font:670 15px/1.45 -apple-system,BlinkMacSystemFont,sans-serif;letter-spacing:-.02em}
 /* The app artwork includes 3 px of transparent space on each side at this scale. */
 .brand img{display:block;flex:none;width:34px;height:34px;margin:-3px}
-.sidebar-control{top:10px}
 .sidehead{min-height:28px;padding:0 8px;font-size:11px;font-weight:600}
 .sidehead button{display:grid;place-items:center;width:24px;height:24px;padding:0}
 .sidehead svg{width:14px;height:14px}
@@ -393,7 +399,8 @@ dialog.wb-record-dialog{position:fixed;padding:18px 20px 20px}
 .manager-header{display:flex;align-items:center;gap:12px;min-height:62px;padding:6px 0}
 .manager-header h1{font-size:24px;letter-spacing:-.025em}
 .manager .back-button{display:grid;place-items:center;flex:none;width:30px;height:30px;padding:0;color:var(--wb-muted);background:transparent}
-.manager .back-button:hover,.plugin-menu:hover,.plugin-open:hover{background:var(--wb-hover);color:var(--wb-text)}
+.manager .back-button:hover{background:var(--wb-hover);color:var(--wb-text)}
+.plugin-menu:enabled:hover,.plugin-open:hover{background:var(--wb-subtle);color:var(--wb-text)}
 .manager .back-button svg{width:17px;height:17px}
 .manager-section-heading{margin:12px 0 8px;padding-inline:4px;font-size:13px}
 .manager .manager-list,.plugin-detail-identity,.plugin-detail-group{border-radius:14px}

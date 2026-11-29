@@ -2,6 +2,8 @@
 
 2026-11-29。状态：调研稿。不是批准需求，不构成本仓库的范围承诺，也未进入 M1。
 
+后续真实验收观察到 WebVPN 登录链会将浏览窗跳转到 `learn.tsinghua.edu.cn` 并在那里建立学堂会话。本稿记录 OneTHU 的 WebVPN 路径。Connect to THU 保留包装地址，并识别学校跳转后的同分区官方学堂会话。当前范围见[插件规格](connect-to-thu.md)。
+
 结论全部来自对 [OneTHU](https://github.com/smartThise/OneTHU) 源码的静态阅读：`c5a0721`（2026-11-18），版本 `0.11.4-fix-3`。未执行真实请求，未用真实账号验证，未核对页面现状。下文凡写“实测”的，是 OneTHU 源码注释中记录的当时结果，不是本次验证结果。
 
 ## 结论
@@ -58,7 +60,7 @@ https://webvpn.tsinghua.edu.cn/https/77726476706e69737468656265737421fcf2408e297
 | 公告详情 | `GET {P}/f/wlxt/kcgg/wlkc_ggb/student/beforeViewXs?wlkcid=…&id=…` | HTML；打开即服务端置读 |
 | 课件列表 | `GET {P}/b/wlxt/kj/wlkc_kjxxb/student/kjxxbByWlkcidAndSizeForStudent?wlkcid=…&size=N` | `size` 递增，不是 offset |
 | 文件下载 | `GET {P}/b/wlxt/kj/wlkc_kjxxb/student/downloadFile?sfgk=0&wjid=…` | 需会话 Cookie |
-| 作业列表 | `POST {P}/b/wlxt/kczy/zy/student/zyListWj`（未交）/ `zyListYjwg`（已交未批）/ `zyListYpg`（已批） | body 仅 `wlkcid` |
+| 作业列表 | `POST {P}/b/wlxt/kczy/zy/student/zyListWj`（未交）/ `zyListYjwg`（已交未批）/ `zyListYpg`（已批） | 表单字段 `aoData` 为 JSON 数组，内含 `wlkcid` 的名称和值 |
 | 作业说明 | `POST {P}/b/wlxt/kczy/zy/student/detail` | body `id={zyid}`，不是 `xszyid`；返回 `{msg}` HTML |
 | 作业详情页 | `GET {P}/f/wlxt/kczy/zy/student/viewCj?wlkcid=…&xszyid=…` | HTML；附件、已提交正文、成绩都在这一页 |
 | 作业提交页 | `GET {P}/f/wlxt/kczy/zy/student/tijiao?wlkcid=…&xszyid=…` | HTML；表单控件 `zynr`、`fileupload` |

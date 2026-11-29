@@ -16,6 +16,10 @@ export interface JobReceipt {
 /** Public capabilities passed by the host to each mounted React view. */
 export interface ViewProps<Config extends object, State extends object = Record<string, unknown>> {
   readonly viewType: string;
+  readonly webSession?: {
+    open(url: string): Promise<void>;
+    clear(): Promise<void>;
+  };
   readonly launcher?: {
     views: ReadonlyArray<{ pluginId: string; type: string; title: string; icon?: string }>;
     openView(pluginId: string, type: string, placement?: 'beside'): void;
@@ -46,8 +50,24 @@ export interface BackendContext {
   readonly signal: AbortSignal;
   /** Reads the single file delegated to this invocation, at most once. */
   readSelectedFile?(): Promise<Uint8Array>;
+  /** Requests text using this plugin's declared page session and URL scope. */
+  requestWebSession?(request: WebSessionRequest): Promise<WebSessionResponse>;
   reportProgress(percent: number): void;
   confirmCancelled(): never;
+}
+
+export interface WebSessionRequest {
+  url: string;
+  method?: 'GET' | 'POST';
+  body?: string;
+  requestedWith?: 'XMLHttpRequest';
+  referer?: string;
+}
+
+export interface WebSessionResponse {
+  status: number;
+  contentType: string;
+  body: string;
 }
 
 export type ServiceValue = string | string[];

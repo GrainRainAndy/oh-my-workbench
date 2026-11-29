@@ -1,4 +1,4 @@
-const {app,Notification,BrowserWindow,ipcMain,utilityProcess,Tray,Menu,nativeImage,dialog,shell,globalShortcut,powerMonitor,protocol,session}=require('electron');
+const {app,Notification,BrowserWindow,ipcMain,utilityProcess,Tray,Menu,nativeImage,dialog,shell,globalShortcut,powerMonitor,protocol,net,session}=require('electron');
 const {join}=require('node:path');
 const {mkdirSync,existsSync}=require('node:fs');
 const {DatabaseSync}=require('node:sqlite');
@@ -10,7 +10,8 @@ const {openRepository}=require('../../packages/host-core/src/workspace/repositor
 const {rendererUrl,registerWorkbenchScheme,handleWorkbenchProtocol}=require('./plugin-protocol.cjs');
 registerWorkbenchScheme(protocol);
 const {readLegacySettings}=require('./renderer-settings.cjs');
-const {registerInstaller,installedDescriptors}=require('./plugin-installer.cjs');
+const {createWebSessions}=require('./web-session.cjs');
+const {registerInstaller,installedDescriptors,officialSources}=require('./plugin-installer.cjs');
 const {openInstaller}=require('../../packages/host-core/src/installer/registry.cjs');
 function migrateDatabase(entry,directory){
   const result=spawnSync(process.execPath,[join(__dirname,'migration-worker.mjs'),entry,directory],{
@@ -55,6 +56,7 @@ function show(){
 function startDesktop(pluginRoot=join(__dirname,'../../plugins')){
   const safeMode=process.argv.includes('--safe-mode');
   let relaunchArgs=null,restoringBackup=false,restoreNeedsRestart=false;
+  let webSessions;
   function restartNormally(){
     relaunchArgs=process.argv.slice(1).filter(arg=>arg!=='--safe-mode');
     app.quit();
@@ -101,7 +103,7 @@ function startDesktop(pluginRoot=join(__dirname,'../../plugins')){
         installerError='无法打开插件安装存储，已暂停独立插件。请检查本机存储后重新启动。';
       }
       try{
-        installer=openInstaller({profile,
+        installer=openInstaller({profile,officialSources,
           workspaces:()=>repository.list(),bundled:()=>plugins.bundled(),enabled:id=>plugins.isEnabled(id),
           backupCodes:()=>listSnapshots(profile).flatMap(item=>item.pluginCode??[]),
           dataDirectory:id=>pluginDirectory(profile,id),migrate:migrateDatabase,
@@ -145,6 +147,11 @@ function startDesktop(pluginRoot=join(__dirname,'../../plugins')){
         syncExternal();
       }catch{disableInstaller();}
       try{discardInterruptedCopies(profile);}catch{console.warn('未能清理未完成的恢复副本');}
+      webSessions=createWebSessions({BrowserWindow,dialog,net,session,scopeOf:id=>{
+        if(safeMode||restoringBackup||restoreNeedsRestart)return null;
+        const owner=plugins.list().find(plugin=>plugin.id===id&&plugin.available&&plugin.source==='installed');
+        return owner?.requestedCapabilities?.includes('webSession.use')?owner.webSession:null;
+      }});
       for(const method of ['list','save','remove'])expose('workspace:'+method,input=>{
         if(method!=='list'&&(restoringBackup||restoreNeedsRestart))throw Error('备份恢复尚未完成，请稍后重试');
         return repository[method](input);
@@ -179,7 +186,7 @@ function startDesktop(pluginRoot=join(__dirname,'../../plugins')){
         return repository.save(importLayout(bytes.toString('utf8')));
       });
       const notificationIssues=new Map();
-      services=createServices({showNotification(title,body,id){
+      services=createServices({requestWebSession:(id,input,signal)=>webSessions.request(id,input,signal),showNotification(title,body,id){
         submitNotification(Notification,title,body,outcome=>{
           const plugin=plugins.list().find(item=>item.id===id&&item.available);
           if(!plugin||safeMode)return;
@@ -192,6 +199,7 @@ function startDesktop(pluginRoot=join(__dirname,'../../plugins')){
           }
         });
       },onStartupFailure:id=>{
+        webSessions.suspend(id);
         if(!plugins.list().some(plugin=>plugin.id===id&&plugin.source==='installed'))return;
         try{installer.markUnhealthy(id);syncExternal();notifyPluginIssues();}
         catch{console.warn('未能记录独立插件启动失败');}
@@ -259,6 +267,7 @@ function startDesktop(pluginRoot=join(__dirname,'../../plugins')){
         const stops=[];
         for(const plugin of updated)if(!plugin.available){
           clearStartupIssue(plugin.id);
+          webSessions.suspend(plugin.id);
           stops.push(services.disable(plugin.id));
         }
         await Promise.all(stops);
@@ -325,6 +334,14 @@ function startDesktop(pluginRoot=join(__dirname,'../../plugins')){
         const plugin=plugins.list().find(item=>item.id===owner);
         if(plugin?.source==='installed'&&!plugin.requestedCapabilities?.includes(capability))throw Error('插件未声明此能力');
       }
+      expose('webSession.v1:open',request=>{
+        requirePluginExecution();
+        return webSessions.open(ownerOf(request),request.url);
+      });
+      expose('webSession.v1:clear',request=>{
+        requirePluginExecution();
+        return webSessions.clear(ownerOf(request));
+      });
       expose('services:call',request=>{
         requirePluginExecution();
         const owner=ownerOf(request);
@@ -403,6 +420,7 @@ function startDesktop(pluginRoot=join(__dirname,'../../plugins')){
           candidate.commit();
           pointerDurable=true;
           startupAttempts.clear();startingPlugins.clear();startupIssues.clear();notificationIssues.clear();
+          webSessions.suspendAll();
           services.close();
           for(const store of [repository,plugins,jobs])store.close();
           [repository,plugins,jobs]=next;
@@ -561,7 +579,7 @@ function startDesktop(pluginRoot=join(__dirname,'../../plugins')){
         }
         return;
       }
-      if(quitConfirmed||!activeJobs)return;
+      if(quitConfirmed||!activeJobs){webSessions?.suspendAll();return;}
       event.preventDefault();
       if(asking)return;
       asking=true;

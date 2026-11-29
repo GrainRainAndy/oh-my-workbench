@@ -150,25 +150,61 @@ try{
       {id:'workbench.calendar',folder:'calendar',name:'日程',version:'1.0.0',publisher:'发布者',description:'作者完整简介\\n\\n第二段',
         enabled:true,available:true,views:[{type:'agenda',title:'日程',icon:'calendar'}]},
       {id:'personal.note',folder:'note',source:'installed',name:'很长的中文插件名称'.repeat(12),version:'2.7.1',publisher:'长发布者'.repeat(32),
-        enabled:true,available:true,views:[{type:'note',title:'笔记',icon:'note'}]}
+        enabled:true,available:true,views:[{type:'note',title:'笔记',icon:'note'}]},
+      {id:'personal.calendar',folder:'personal-calendar',source:'installed',name:'日程',version:'1.0.0',enabled:true,available:true}
     ];
     window.plugins={issues:async()=>[],watchIssues:()=>()=>{}};
     window.backups={list:async()=>[]};
-    let watchCalls=0,notify,cancelCalls=0,downloadCalls=0,confirmCalls=0,removalCalls=0;
-    const installed={revision:7,safeMode:false,operations:[],installed:[{
+    let watchCalls=0,notify,cancelCalls=0,downloadCalls=0,confirmCalls=0,removalCalls=0,checkCalls=0,updateCalls=0,updateRequestId;
+    const updateSource={repo:'owner/calendar',prefix:'calendar-v'};
+    const installed={revision:7,safeMode:false,operations:[],updateSources:[{id:'workbench.calendar',source:updateSource}],installed:[{
       id:'workbench.calendar',name:'日程',activeVersion:'1.0.0',pendingVersion:'1.1.0',
       pendingKind:'install',previousVersion:'0.9.0',verified:true
     }]};
     const op={id:'op-1',kind:'install',source:{type:'https',host:'example.com'},
+      previousUpdateSource:updateSource,updateSource:{repo:'new-owner/new-calendar',prefix:'release-v'},updateSourceChanged:true,
       plugin:{id:'workbench.calendar',name:'日程',version:'1.1.0',publisher:'作者',entrypoints:{view:'view.js'}}};
+    const releaseNotes='修复同步问题\\n<strong>发布说明</strong>';
+    const onlineUpdate={...op,id:'online-update',plugin:{...op.plugin,version:'1.2.0'},phase:'awaitingConfirmation',onlineUpdate:true,
+      updateSource,updateSourceChanged:false,releaseNotes};
     const publish=operations=>{installed.operations=operations;notify?.();};
     window.pluginInstaller={
       listInstalled:async()=>structuredClone(installed),
       watchOperations:callback=>{watchCalls++;notify=callback;return ()=>{};},
       prepareDownload:async()=>{downloadCalls++;publish([{...op,phase:'receiving'}]);return {id:op.id};},
       cancelOperation:async id=>{cancelCalls++;publish([{...op,id,phase:'cancelled'}]);},
-      confirmInstall:async id=>{confirmCalls++;publish([{...op,id,phase:'pendingRestart'}]);},
+      confirmInstall:async id=>{
+        confirmCalls++;
+        const operation=installed.operations.find(item=>item.id===id);
+        if(id===onlineUpdate.id)installed.installed.push({
+          id:op.plugin.id,name:op.plugin.name,activeVersion:'1.0.0',pendingVersion:'1.2.0',
+          pendingKind:'install',operationId:id
+        });
+        publish([{...operation,phase:'pendingRestart'}]);
+      },
       inspectOperation:async id=>installed.operations.find(item=>item.id===id),
+      checkUpdate:async pluginId=>{
+        equal(pluginId,'workbench.calendar','check scoped to selected plugin');
+        checkCalls++;
+        if(checkCalls===2)throw Error('无法访问更新源');
+        return {currentVersion:'1.0.0',update:checkCalls===1?null:{version:'1.2.0',releaseNotes,token:'verified-release'}};
+      },
+      prepareUpdate:async (pluginId,token,requestId)=>{
+        equal(pluginId,'workbench.calendar','update scoped to selected plugin');
+        equal(token,'verified-release','update uses host receipt');
+        equal(typeof requestId,'string','update has a reconciliation id');
+        updateRequestId=requestId;
+        updateCalls++;
+        if(updateCalls===2)throw Object.assign(Error('IPC channel closed'),{code:'ERR_IPC_CHANNEL_CLOSED'});
+        const id='failed-update';
+        publish([{...onlineUpdate,id,expectedPluginId:pluginId,plugin:undefined,phase:'failed',reason:'插件包校验失败'}]);
+        return {id};
+      },
+      inspectDownloadRequest:async requestId=>{
+        equal(requestId,updateRequestId,'reconciliation uses the original update request ID');
+        publish([onlineUpdate]);
+        return onlineUpdate;
+      },
       requestRemoval:async()=>{removalCalls++;throw Object.assign(Error('IPC channel closed'),{code:'ERR_IPC_CHANNEL_CLOSED'});}
     };
     const root=createRoot(document.querySelector('#root'));
@@ -186,9 +222,11 @@ try{
     async function run(){
       root.render(<PluginManager plugins={plugins} busy={false} safeMode={false} toggle={()=>{}} onReturn={()=>{}} getPluginSettings={getPluginSettings}/>);
       await until(()=>query('.manager-list'));
-      equal(document.querySelectorAll('.manager-list .plugin-open').length,2,'unified rows');
+      equal(document.querySelectorAll('.manager-list .plugin-open').length,3,'unified rows');
       equal(query('.manager .desktop-settings'),null,'host settings instance');
       const open=query('[data-plugin-id="workbench.calendar"] .plugin-open');
+      equal(open.textContent.includes('workbench.calendar'),true,'duplicate name shows bundled plugin ID');
+      equal(query('[data-plugin-id="personal.calendar"] .plugin-open').textContent.includes('personal.calendar'),true,'duplicate name shows separate plugin ID');
       equal(open.textContent.includes('1.0.0'),true,'manifest version');
       equal(open.textContent.includes('作者完整简介'),false,'list description');
       await until(()=>open.textContent.includes('1.0.0 → 1.1.0'));
@@ -197,6 +235,7 @@ try{
       open.click();
       const info=await until(()=>query('.plugin-detail .detail-copy'));
       equal(info.textContent,'作者完整简介\\n\\n第二段','complete author description');
+      equal(query('.plugin-detail').textContent.includes('workbench.calendar'),true,'detail identifies the plugin');
       equal(query('#manager-back').getAttribute('aria-label'),'返回插件管理','detail back');
       equal(query('.plugin-detail').textContent.includes('待生效版本'),true,'detail pending version');
       equal(query('.plugin-detail').textContent.includes('1.1.0'),true,'detail target version');
@@ -241,6 +280,10 @@ try{
       (await until(()=>query('#install-dialog [data-task-id="op-1"]'))).click();
       await until(()=>query('#confirm-install-operation'));
       equal(query('#install-dialog').textContent.includes('1.0.0 → 1.1.0'),true,'same-ID update');
+      equal(query('#install-dialog').textContent.includes('workbench.calendar'),true,'confirmation identifies the plugin');
+      equal(query('#install-dialog').textContent.includes('owner/calendar · calendar-v'),true,'previous update source');
+      equal(query('#install-dialog').textContent.includes('new-owner/new-calendar · release-v'),true,'replacement update source');
+      equal(query('#confirm-install-operation').textContent.includes('更换更新源'),true,'source change requires explicit confirmation');
       query('#confirm-install-operation').click();
       await until(()=>query('#install-dialog').textContent.includes('重启后生效'));
       equal(confirmCalls,1,'confirmed once');
@@ -327,9 +370,56 @@ try{
       Object.assign(installed.installed[0],{pendingKind:null,operationId:null});
       publish(installed.operations.map(item=>item.id==='remove-4'?{...item,phase:'removed'}:item));
       await until(()=>query('#install-open-label').textContent==='安装插件');
+      (await until(()=>query('[data-plugin-id="personal.note"] .plugin-open'))).click();
+      const unsupported=await until(()=>query('.plugin-detail .plugin-detail-group'));
+      equal(unsupported.textContent.includes('未关联更新源'),true,'unsupported plugin shows missing source');
+      equal(unsupported.textContent.includes('检查更新'),false,'unsupported plugin exposes no check');
+      query('#manager-back').click();
+      installed.installed.length=0;
+      publish(installed.operations);
+      (await until(()=>query('[data-plugin-id="workbench.calendar"] .plugin-open'))).click();
+      const versionActions=()=>[...document.querySelectorAll('.plugin-detail .plugin-version-actions button')];
+      const checkButton=()=>versionActions().find(button=>button.textContent.includes('检查更新'));
+      const bundledSource=await until(()=>query('.plugin-detail')?.textContent.includes('owner/calendar · calendar-v'));
+      equal(bundledSource,true,'bundled plugin shows source without installed row');
+      equal(checkCalls,0,'entering detail does not check for updates');
+      (await until(checkButton)).click();
+      await until(()=>query('.plugin-detail [role=status]')?.textContent.includes('已是最新版本'));
+      checkButton().click();
+      await until(()=>query('.plugin-detail [role=alert]')?.textContent.includes('无法访问更新源'));
+      checkButton().click();
+      await until(()=>query('.plugin-detail [role=status]')?.textContent.includes('1.2.0'));
+      const updateButton=()=>versionActions().find(button=>button.textContent==='更新…');
+      equal(query('.plugin-detail').textContent.includes('修复同步问题'),true,'author notes in detail');
+      equal(query('.plugin-detail .installation-notes strong'),null,'author notes render as text');
+      (await until(updateButton)).click();
+      await until(()=>query('#install-dialog[open] [data-operation-id="failed-update"] #retry-install-operation'));
+      equal(query('#install-dialog [role=alert]').textContent,'安装未完成','failed update opens its task directly');
+      query('#retry-install-operation').click();
+      await until(()=>!query('#install-dialog[open]'));
+      equal(document.activeElement,checkButton(),'return to the update check after a failed download');
+      equal(updateButton(),undefined,'a failed update requires a fresh check');
+      checkButton().click();
+      (await until(updateButton)).click();
+      await until(()=>query('#install-open-label').textContent==='查看安装任务');
+      openInstall.click();
+      await until(()=>query('#install-dialog [role=status]')?.textContent.includes('结果待核对'));
+      query('#install-dialog [data-task-focus]').click();
+      await until(()=>query('#install-dialog [data-operation-id="online-update"] #confirm-install-operation'));
+      equal(updateCalls,2,'reconcile never downloads the update again');
+      equal(query('#install-dialog .installation-notes').textContent,releaseNotes,'author notes in confirmation');
+      query('#confirm-install-operation').click();
+      await until(()=>query('#install-dialog').textContent.includes('重启后生效'));
+      query('.install-close').click();
+      await until(()=>!query('#install-dialog[open]'));
+      await until(()=>query('.plugin-detail').textContent.includes('1.2.0')&&query('.plugin-detail').textContent.includes('待生效版本'));
+      query('#manager-back').click();
+      installed.installed.length=0;
+      publish([{...onlineUpdate,phase:'active'}]);
+      await until(()=>query('#install-open-label').textContent==='安装插件');
       document.documentElement.dataset.testPass='true';
     }
-    run().catch(error=>document.documentElement.dataset.testError=error.message);
+    run().catch(error=>document.documentElement.dataset.testError=error.stack);
   `},bundle:true,outfile:join(dir,'app.js'),define:{'process.env.NODE_ENV':'"production"'}});
   for(const viewport of viewports)await verifyViewport(viewport);
 }finally{rmSync(dir,{recursive:true,force:true});}

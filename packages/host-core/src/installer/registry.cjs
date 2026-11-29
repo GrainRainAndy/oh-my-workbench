@@ -9,12 +9,15 @@ const {limits}=require('../../../sdk/plugin-format.cjs');
 const {resolveDependencies}=require('../runtime/dependencies.cjs');
 const {readPluginPackage,verifyInstalled}=require('./package.cjs');
 const {parseAssetUrl,copyLimiter,downloadAsset}=require('./download.cjs');
+const {createReleaseUpdates,githubReleaseLocation}=require('./releases.cjs');
 const {syncTree,syncPath,makeDurableDirectory}=require('./durability.cjs');
 const {prepareData,databaseVersion}=require('./plugin-data.cjs');
 
 const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const activePhases=new Set(['receiving','validating','awaitingConfirmation','committing']);
 const idPattern=/^[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)+$/;
+const updateOfferLifetime=5*60_000;
+const sameSource=(a,b)=>a?.repo===b?.repo&&a?.prefix===b?.prefix;
 
 function assertWorkspaces(workspaces,manifest){
   const types=new Map(manifest.views.map(view=>[view.type,view]));
@@ -28,8 +31,9 @@ function assertWorkspaces(workspaces,manifest){
   }
 }
 
-function openInstaller({profile,platform,bundled=()=>[],workspaces=()=>[],dataDirectory=id=>join(profile,'plugin-data',id),
-  enabled=()=>true,backupCodes=()=>[],migrate=()=>{throw Error('当前无法运行数据库迁移');},changed=()=>{},checkpoint=()=>{}}){
+function openInstaller({profile,platform=process.platform+'/'+process.arch,bundled=()=>[],workspaces=()=>[],dataDirectory=id=>join(profile,'plugin-data',id),
+  enabled=()=>true,backupCodes=()=>[],migrate=()=>{throw Error('当前无法运行数据库迁移');},changed=()=>{},checkpoint=()=>{},
+  officialSources={},updates=createReleaseUpdates({platform}),transferAsset=downloadAsset}){
   const root=join(profile,'plugin-store');
   const staging=join(root,'staging'),packages=join(root,'packages'),dataRoot=join(root,'data');
   for(const path of [staging,packages,dataRoot])makeDurableDirectory(path);
@@ -56,6 +60,8 @@ function openInstaller({profile,platform,bundled=()=>[],workspaces=()=>[],dataDi
   const rowFor=id=>{const stored=getRow.get(id);return stored?JSON.parse(stored.state):{id,active:null,pending:null,previous:null,data:null};};
   const packageDirectory=record=>join(packages,record.id,record.version,record.digest);
   const active=new Map(),running=new Map(),staged=new Map(),progress=new Map();
+  const checkingUpdates=new Map(),updateOffers=new Map();
+  const updateLifetime=new AbortController();
   let closed=false;
   function transaction(write){
     db.exec('BEGIN IMMEDIATE');
@@ -81,6 +87,29 @@ function openInstaller({profile,platform,bundled=()=>[],workspaces=()=>[],dataDi
   }
   function refFor(pack){
     return {id:pack.manifest.id,version:pack.manifest.version,digest:pack.digest};
+  }
+  function officialSource(id){
+    return Object.hasOwn(officialSources,id)?officialSources[id]:null;
+  }
+  function currentVersion(id,row=rowFor(id)){
+    if(row.active)return {version:row.active.version,digest:row.active.digest,source:recordFor(row.active)?.updateSource??null};
+    const bundledPlugin=bundled().find(plugin=>plugin.id===id);
+    if(bundledPlugin?.independentPackage&&semver.valid(bundledPlugin.version))
+      return {version:bundledPlugin.version,digest:null,source:officialSource(id)};
+    return null;
+  }
+  function sameVersion(a,b){
+    return !!a&&!!b&&a.version===b.version&&a.digest===b.digest&&sameSource(a.source,b.source);
+  }
+  function sourceChange(op,row){
+    const current=currentVersion(op.plugin.id,row);
+    const previousUpdateSource=current?.source??null;
+    return {previousUpdateSource,updateSourceChanged:!!current&&!sameSource(previousUpdateSource,op.updateSource)};
+  }
+  function checkOperationPack(op,pack){
+    if(op.updateBase&&!sameVersion(op.updateBase,currentVersion(pack.manifest.id)))
+      throw Error('插件版本或更新源已变化，请重新检查');
+    return checkPack(pack,op.kind==='rollback');
   }
   function workspaceCount(id){
     return workspaces().reduce((sum,workspace)=>sum+Object.values(workspace.views).filter(view=>view.pluginId===id).length,0);
@@ -148,6 +177,8 @@ function openInstaller({profile,platform,bundled=()=>[],workspaces=()=>[],dataDi
     if(!op)throw Error('安装操作不存在');
     const info={...op,...progress.get(id)};
     delete info.requestId;
+    delete info.updateBase;
+    delete info.updateToken;
     if(op.phase==='pendingRestart'&&op.kind!=='remove'){
       const row=rowFor(op.plugin.id);
       if(row.pending?.operationId!==op.id){
@@ -163,12 +194,14 @@ function openInstaller({profile,platform,bundled=()=>[],workspaces=()=>[],dataDi
       try{
         const pack=staged.get(id);
         if(!pack)throw Error('暂存包不可用，请重新选择安装包');
-        const plan=checkPack(pack,op.kind==='rollback');
+        const plan=checkOperationPack(op,pack);
         const previous=recordFor(plan.row.active??plan.row.retained)?.manifest;
-        info.previousVersion=plan.row.active?.version??null;
-        info.previousDatabaseVersion=previous?.databaseVersion??null;
+        const baseline=bundled().find(plugin=>plugin.id===pack.manifest.id);
+        info.previousVersion=currentVersion(pack.manifest.id,plan.row)?.version??null;
+        info.previousDatabaseVersion=previous?.databaseVersion??baseline?.databaseVersion??null;
         info.addedCapabilities=(pack.manifest.requestedCapabilities??[]).filter(cap=>!previous?.requestedCapabilities?.includes(cap));
         info.blocker=plan.blocker;
+        Object.assign(info,sourceChange(op,plan.row));
       }catch(error){info.blocker=error.message;info.cannotConfirm=true;}
     }
     return info;
@@ -188,19 +221,27 @@ function openInstaller({profile,platform,bundled=()=>[],workspaces=()=>[],dataDi
     const pendingIds=installed.flatMap(record=>record.operationId?[record.operationId]:[]);
     const operationIds=new Set([...running.keys(),...staged.keys(),...pendingIds,...recent.map(op=>op.id)]);
     const operations=[...operationIds].map(inspect);
-    return {revision:revision(),installed,operations};
+    const updateSources=[];
+    for(const id of new Set([...Object.keys(officialSources),...installed.map(item=>item.id)])){
+      const source=currentVersion(id)?.source;
+      if(source)updateSources.push({id,source});
+    }
+    return {revision:revision(),installed,operations,updateSources};
   }
-  function receive({source,kind='install',requestId=null,transfer,ref}){
+  function receive({source,kind='install',requestId=null,transfer,ref,location,updateBase,expectedPluginId,updateToken}){
     if(requestId!==null){
       const previous=parse(db.prepare('SELECT record FROM install_operations WHERE request_id=?').get(requestId));
-      if(previous)return {id:previous.id};
+      if(previous){
+        if(previous.expectedPluginId!==expectedPluginId||previous.updateToken!==updateToken)throw Error('下载请求已用于其他操作');
+        return {id:previous.id};
+      }
     }
     if(running.size>=4||staged.size>=8)throw Error('已有多个安装操作，请先完成或取消');
     const id=randomUUID();
-    const op={id,source,kind,phase:'receiving',createdAt:Date.now()};
+    const op={id,source,kind,phase:'receiving',createdAt:Date.now(),...(updateBase?{onlineUpdate:true,updateBase,expectedPluginId,updateToken}:{})};
     db.prepare('INSERT INTO install_operations VALUES(?,?,?)').run(id,requestId,JSON.stringify(op));
     const controller=new AbortController();
-    const task=processPackage(op,controller.signal,transfer,ref).finally(()=>{
+    const task=processPackage(op,controller.signal,transfer,ref,location).finally(()=>{
       running.delete(id);
       progress.delete(id);
       report();
@@ -209,14 +250,35 @@ function openInstaller({profile,platform,bundled=()=>[],workspaces=()=>[],dataDi
     report();
     return {id};
   }
-  async function processPackage(op,signal,transfer,ref){
+  function matchesPublication(pack,publication){
+    return publication?.id===pack.manifest.id&&publication.version===pack.manifest.version&&publication.digest===pack.digest;
+  }
+  async function inspectUpdateSource(pack,op,ref,location,publication,signal){
+    if(ref)return recordFor(ref)?.updateSource??null;
+    if(publication){
+      if(!matchesPublication(pack,publication))throw Error('插件包的标识、版本或摘要与发布记录不符');
+      return location.source;
+    }
+    const {id,version}=pack.manifest;
+    const binding=location?.source??(op.source.type==='local'?(currentVersion(id)?.source??officialSource(id)):null);
+    if(!binding||location&&location.version!==version)return null;
+    try{
+      const record=await updates.release(binding,version,AbortSignal.any([signal,AbortSignal.timeout(4000)]));
+      return matchesPublication(pack,record)?binding:null;
+    }catch{
+      signal.throwIfAborted();
+      return null;
+    }
+  }
+  async function processPackage(op,signal,transfer,ref,location){
     const directory=join(staging,op.id);
     let pack;
     try{
       makeDurableDirectory(directory);
       const archive=join(directory,'archive.omwplugin');
+      let publication;
       if(!ref){
-        await transfer(archive,{signal,progress(bytes,total){
+        publication=await transfer(archive,{signal,progress(bytes,total){
           progress.set(op.id,{bytes,total:total??null});report();
         }});
       }
@@ -229,10 +291,16 @@ function openInstaller({profile,platform,bundled=()=>[],workspaces=()=>[],dataDi
         : await readPluginPackage(archive,{platform,signal,extractTo:join(directory,'files')});
       signal.throwIfAborted();
       if(closed)return;
-      const {row,already}=checkPack(pack,op.kind==='rollback');
-      const info={plugin:pack.manifest,digest:pack.digest};
+      const updateSource=await inspectUpdateSource(pack,op,ref,location,publication,signal);
+      signal.throwIfAborted();
+      if(closed)return;
+      const {row,already}=checkOperationPack(op,pack);
+      const info={plugin:pack.manifest,digest:pack.digest,updateSource,
+        ...(publication?.releaseNotes?{releaseNotes:publication.releaseNotes}:{})};
       if(already){
-        saveOperation(op,{...info,phase:row.pending?'pendingRestart':'active',duplicateOf:row.pending?.operationId});
+        const binding=row.pending&&Object.hasOwn(row.pending,'updateSource')?row.pending.updateSource:
+          recordFor(row.pending?.ref??row.active)?.updateSource??null;
+        saveOperation(op,{...info,updateSource:binding,phase:row.pending?'pendingRestart':'active',duplicateOf:row.pending?.operationId});
         removeStage(op.id);
       }else{
         staged.set(op.id,pack);
@@ -264,10 +332,61 @@ function openInstaller({profile,platform,bundled=()=>[],workspaces=()=>[],dataDi
     return inspect(receipt.id);
   }
   function prepareDownload(url,requestId){
-    const parsed=parseAssetUrl(url);
     if(typeof requestId!=='string'||!uuid.test(requestId))throw Error('下载请求标识无效');
-    return receive({source:{type:'https',host:parsed.hostname},requestId,
-      transfer:(destination,options)=>downloadAsset(parsed.href,destination,options)});
+    const location=githubReleaseLocation(url);
+    const parsed=parseAssetUrl(url,!location||location.asset);
+    return receive({source:{type:'https',host:parsed.hostname},requestId,location,
+      async transfer(destination,options){
+        if(!location||location.asset){
+          await transferAsset(parsed.href,destination,location?{...options,githubRelease:true}:options);
+          return;
+        }
+        const record=await updates.release(location.source,location.version,options.signal);
+        if(!record)throw Error('该 GitHub Release 缺少有效的插件发布记录或安装包');
+        await transferAsset(record.url,destination,{...options,githubRelease:true});
+        return record;
+      }});
+  }
+  function checkUpdate(id){
+    requireId(id);
+    const current=currentVersion(id);
+    if(!current?.source)throw Error('此插件未关联更新源');
+    if(checkingUpdates.has(id))return checkingUpdates.get(id);
+    if(checkingUpdates.size>=4)throw Error('正在检查多个插件，请稍后重试');
+    updateOffers.delete(id);
+    const check=(async()=>{
+      const candidate=await updates.latest(current.source,id,current.version,updateLifetime.signal);
+      updateLifetime.signal.throwIfAborted();
+      if(!sameVersion(current,currentVersion(id)))throw Error('插件版本或更新源已变化，请重新检查');
+      if(!candidate)return {currentVersion:current.version,update:null};
+      if(candidate.id!==id||!semver.gt(candidate.version,current.version))throw Error('插件发布记录无效');
+      const token=randomUUID();
+      updateOffers.set(id,{candidate,current,token,expires:Date.now()+updateOfferLifetime});
+      return {currentVersion:current.version,update:{token,version:candidate.version,releaseNotes:candidate.releaseNotes??''}};
+    })().finally(()=>checkingUpdates.delete(id));
+    checkingUpdates.set(id,check);
+    return check;
+  }
+  function prepareUpdate(id,token,requestId){
+    requireId(id);
+    if(typeof requestId!=='string'||!uuid.test(requestId))throw Error('下载请求标识无效');
+    const existing=parse(db.prepare('SELECT record FROM install_operations WHERE request_id=?').get(requestId));
+    if(existing){
+      if(existing.expectedPluginId!==id||existing.updateToken!==token)throw Error('下载请求已用于其他操作');
+      return {id:existing.id};
+    }
+    const row=rowFor(id),offer=updateOffers.get(id);
+    if(!offer||typeof token!=='string'||offer.token!==token||offer.expires<=Date.now()||!sameVersion(offer.current,currentVersion(id,row)))
+      throw Error('更新计划不可用，请重新检查更新');
+    if(row.pending)throw Error('请先处理该插件的待生效操作');
+    const {candidate,current}=offer;
+    const parsed=parseAssetUrl(candidate.url);
+    return receive({source:{type:'https',host:parsed.hostname},location:{source:current.source},requestId,
+      updateBase:current,expectedPluginId:id,updateToken:token,
+      async transfer(destination,options){
+        await transferAsset(parsed.href,destination,{...options,githubRelease:true});
+        return candidate;
+      }});
   }
   function inspectDownloadRequest(requestId){
     if(typeof requestId!=='string'||!uuid.test(requestId))throw Error('下载请求标识无效');
@@ -282,14 +401,15 @@ function openInstaller({profile,platform,bundled=()=>[],workspaces=()=>[],dataDi
       throw Error('安装记录与插件包不符');
     return {...pack,directory:files};
   }
-  async function confirm(id,expectedRevision){
+  async function confirm(id,expectedRevision,{confirmSourceChange=false}={}){
     const op=operation(id);
     if(op&&['pendingRestart','active'].includes(op.phase))return inspect(id);
     const pack=staged.get(id);
     if(!pack||op?.phase!=='awaitingConfirmation')throw Error('安装计划不可用');
     if(expectedRevision!==revision())throw Error('安装计划已更新，请检查后重新确认');
-    const {row,already}=checkPack(pack,op.kind==='rollback');
+    const {row,already}=checkOperationPack(op,pack);
     if(already)throw Error('已有同一安装计划，请刷新');
+    if(sourceChange(op,row).updateSourceChanged&&!confirmSourceChange)throw Error('更换更新源需要单独确认');
     const ref=refFor(pack);
     const remembered=recordFor(ref);
     const stage=join(staging,id);
@@ -305,7 +425,7 @@ function openInstaller({profile,platform,bundled=()=>[],workspaces=()=>[],dataDi
       }
       if(!reusable)await verifyInstalled(join(stage,'files'),join(stage,'archive.omwplugin'),{platform,digest:ref.digest});
       if(closed||expectedRevision!==revision())throw Error('安装计划已更新，请检查后重新确认');
-      checkPack(pack,op.kind==='rollback');
+      checkOperationPack(op,pack);
       if(!reusable){
         makeDurableDirectory(dirname(destination));
         syncTree(stage);
@@ -320,11 +440,11 @@ function openInstaller({profile,platform,bundled=()=>[],workspaces=()=>[],dataDi
         checkpoint('package-renamed');
       }
       if(closed||expectedRevision!==revision())throw Error('安装计划已更新，请检查后重新确认');
-      checkPack(pack,op.kind==='rollback');
+      checkOperationPack(op,pack);
       transaction(()=>{
         if(!remembered)db.prepare('INSERT INTO plugin_packages VALUES(?,?,?)').run(ref.id,ref.version,
           JSON.stringify({...ref,manifest:pack.manifest,source:op.source,authorizedAt:Date.now()}));
-        saveRow({...row,pending:{kind:'install',ref,operationId:id,rollback:op.kind==='rollback'},issue:null});
+        saveRow({...row,pending:{kind:'install',ref,operationId:id,rollback:op.kind==='rollback',updateSource:op.updateSource},issue:null});
         saveOperation(op,{phase:'pendingRestart'});
       });
       checkpoint('pending-committed');
@@ -557,6 +677,10 @@ function openInstaller({profile,platform,bundled=()=>[],workspaces=()=>[],dataDi
           candidate:migrationRoot,snapshot:join(root,'migration-backups',id,generation),migrate,rollback});
         checkpoint('data-synced');
         transaction(()=>{
+          if(Object.hasOwn(row.pending,'updateSource')&&!sameSource(record.updateSource,row.pending.updateSource)){
+            db.prepare('UPDATE plugin_packages SET record=? WHERE id=? AND version=?').run(
+              JSON.stringify({...record,updateSource:row.pending.updateSource}),ref.id,ref.version);
+          }
           saveRow({...row,active:ref,pending:null,previous:row.active?.digest===ref.digest?row.previous:row.active??row.previous,retained:ref,
             data:changed?generation:row.data,issue:null,startupFailed:false});
           saveOperation(op,{phase:'active'});
@@ -576,7 +700,7 @@ function openInstaller({profile,platform,bundled=()=>[],workspaces=()=>[],dataDi
     }
     collectPackages();
   }
-  return {hasPending:()=>rows().some(row=>row.pending),touch(){transaction(()=>{});report();},receiveLocal,prepareDownload,inspectDownloadRequest,inspect,confirm,cancelOperation,list,removalPlan,remove,cancelPending,prepareRollback,
+  return {hasPending:()=>rows().some(row=>row.pending),touch(){transaction(()=>{});report();},receiveLocal,prepareDownload,checkUpdate,prepareUpdate,inspectDownloadRequest,inspect,confirm,cancelOperation,list,removalPlan,remove,cancelPending,prepareRollback,
     startup,stageRestore,finishRestore,loadActive,active:displayActive,markUnhealthy,retryActivation,
     dataDirectory:id=>currentData(rowFor(id)),
     dataDeclarations:()=>rows().flatMap(row=>{
@@ -584,6 +708,6 @@ function openInstaller({profile,platform,bundled=()=>[],workspaces=()=>[],dataDi
       return manifest?.backupDatabase?[{owner:row.id,name:manifest.backupDatabase}]:[];
     }),
     codeReferences:()=>rows().flatMap(row=>row.active?[row.active]:[]),
-    close(){closed=true;for(const {controller} of running.values())controller.abort();db.close();}};
+    close(){closed=true;updateLifetime.abort();for(const {controller} of running.values())controller.abort();db.close();}};
 }
 module.exports={openInstaller,assertWorkspaces};

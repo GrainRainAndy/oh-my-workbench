@@ -27,7 +27,7 @@ try{
     name:pkg.name,productName:title,version:pkg.version,main:pkg.main,type:pkg.type
   },null,2));
   const development=process.argv.includes('--with-fixtures')||process.argv.includes('--performance-fixture');
-  for(const path of ['apps/desktop/main.cjs','apps/desktop/plugin-protocol.cjs','apps/desktop/plugin-installer.cjs','apps/desktop/renderer-settings.cjs','apps/desktop/export.cjs','apps/desktop/preload.cjs','apps/desktop/preferences.cjs','apps/desktop/shortcuts.cjs','apps/desktop/credentials.cjs','apps/desktop/service-worker.cjs','apps/desktop/migration-worker.mjs',
+  for(const path of ['apps/desktop/main.cjs','apps/desktop/plugin-protocol.cjs','apps/desktop/plugin-installer.cjs','apps/desktop/renderer-settings.cjs','apps/desktop/export.cjs','apps/desktop/preload.cjs','apps/desktop/preferences.cjs','apps/desktop/shortcuts.cjs','apps/desktop/credentials.cjs','apps/desktop/service-worker.cjs','apps/desktop/migration-worker.mjs','apps/desktop/web-session.cjs',
     'apps/desktop/dist','apps/desktop/dist-main','apps/desktop/assets','packages/host-core/src','packages/sdk/plugin-format.cjs','packages/sdk/plugin-manifest.v1.json','packages/sdk/runtime.mjs','plugins']){
     if(path==='apps/desktop/dist'&&!development){
       execFileSync(join(root,'node_modules/.bin/vite'),['build','apps/desktop','--base','./','--mode','workbench-product','--outDir',join(app,path)],{cwd:root,stdio:'inherit'});

@@ -9,7 +9,7 @@ function matches(type,value){
   for(const item of value)if(!matches('string',item))return false;
   return Buffer.byteLength(JSON.stringify(value))<=65536;
 }
-function createServices({plugins,fork,notify=()=>{},showNotification=()=>{},onStartupFailure=()=>{},idleMs=60_000}){
+function createServices({plugins,fork,notify=()=>{},showNotification=()=>{},onStartupFailure=()=>{},requestWebSession,idleMs=60_000}){
   const generations=new Map();
   const failures=new Map();
   const failureWindowMs=10_000;
@@ -49,7 +49,10 @@ function createServices({plugins,fork,notify=()=>{},showNotification=()=>{},onSt
       generations.delete(provider);
       clearTimeout(timer);
       fail(new NotDispatched('服务未就绪'));
-      for(const request of pending.values())request.reject(Error('服务已停止'));
+      for(const request of pending.values()){
+        request.webController?.abort();
+        request.reject(Error('服务已停止'));
+      }
       pending.clear();
       child.kill();
     }
@@ -75,18 +78,35 @@ function createServices({plugins,fork,notify=()=>{},showNotification=()=>{},onSt
       if(dispatched.size>=64)throw new NotDispatched('服务繁忙');
       const id=randomUUID();
       if(signal?.aborted)throw new ConfirmedCancellation('任务派发前已取消');
-      const requestCancel=()=>child.postMessage({type:'cancel',id});
+      const requestCancel=()=>{
+        pending.get(id)?.webController?.abort();
+        child.postMessage({type:'cancel',id});
+      };
       let timeout;
       try{
         return await new Promise((resolve,reject)=>{
-          timeout=setTimeout(()=>reject(Error('服务响应超时')),timeoutMs);
-          pending.set(id,{resolve,reject,signal,onProgress,fileDelegate});
+          timeout=setTimeout(()=>{
+            const request=pending.get(id);
+            if(request?.webController){
+              request.webController.abort();
+              child.postMessage({type:'web-session-response',id,error:true});
+            }
+            reject(Error('服务响应超时'));
+          },timeoutMs);
+          const hasWebSession=Boolean(requestWebSession&&plugins.list().some(plugin=>
+            plugin.id===provider&&plugin.enabled&&plugin.available!==false&&plugin.requestedCapabilities?.includes('webSession.use')));
+          pending.set(id,{resolve,reject,signal,onProgress,fileDelegate,hasWebSession});
           signal?.addEventListener('abort',requestCancel,{once:true});
-          child.postMessage({...message,id,hasSelectedFile:Boolean(fileDelegate)});
+          child.postMessage({...message,id,hasSelectedFile:Boolean(fileDelegate),hasWebSession});
           dispatched.add(id);
           outstanding.add(id);
         });
-      }finally{signal?.removeEventListener('abort',requestCancel);clearTimeout(timeout);pending.delete(id);}
+      }finally{
+        signal?.removeEventListener('abort',requestCancel);
+        clearTimeout(timeout);
+        pending.get(id)?.webController?.abort();
+        pending.delete(id);
+      }
     }};
     generations.set(provider,generation);
     child.on('message',message=>{
@@ -98,6 +118,23 @@ function createServices({plugins,fork,notify=()=>{},showNotification=()=>{},onSt
       }
       if(message?.ready){clearTimeout(timer);ready();return;}
       const request=pending.get(message?.id);
+      if(message?.type==='web-session-request'){
+        if(!request&&dispatched.has(message.id)){
+          child.postMessage({type:'web-session-response',id:message.id,error:true});
+          return;
+        }
+        if(!request?.hasWebSession||request.signal?.aborted||request.webController)return;
+        const controller=new AbortController();
+        request.webController=controller;
+        const reply=payload=>{
+          if(pending.get(message.id)!==request||controller.signal.aborted)return;
+          child.postMessage({type:'web-session-response',id:message.id,...payload});
+        };
+        Promise.resolve().then(()=>requestWebSession(provider,message.request,controller.signal)).then(
+          response=>reply({response}),()=>reply({error:true})
+        ).finally(()=>{request.webController=undefined;}).catch(()=>{});
+        return;
+      }
       if(message?.type==='read-selected-file'){
         if(!request||request.readStarted||!request.fileDelegate)return;
         request.readStarted=true;

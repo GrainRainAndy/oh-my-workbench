@@ -77,8 +77,10 @@ export default function PluginManager({onReturn,plugins,safeMode,busy,toggle,plu
   const [installOpen,setInstallOpen]=useState(false);
   const [taskId,setTaskId]=useState(null);
   const installTrigger=useRef(null);
+  const installReturnTarget=useRef(null);
   const unfinished=installer.state?.operations.filter(unfinishedInstallation)??[];
-  function openInstall(id){
+  function openInstall(id,trigger){
+    installReturnTarget.current=trigger??installTrigger.current;
     setTaskId(id??(unfinished.length>1?'history':unfinished[0]?.id??null));
     setInstallOpen(true);
   }
@@ -89,8 +91,13 @@ export default function PluginManager({onReturn,plugins,safeMode,busy,toggle,plu
     const contribution=installer.state.operations.find(item=>item.id===record.operationId)?.plugin;
     visiblePlugins.push({...contribution,id:record.id,name:record.name,registered:false,enabled:false,available:false});
   }
+  const nameCounts=new Map();
+  for(const plugin of visiblePlugins)nameCounts.set(plugin.name,(nameCounts.get(plugin.name)??0)+1);
+  const hasDuplicateName=plugin=>nameCounts.get(plugin.name)>1;
+  const accessibleName=plugin=>hasDuplicateName(plugin)?plugin.name+'（'+plugin.id+'）':plugin.name;
   const selectedPlugin=visiblePlugins.find(plugin=>plugin.id===selectedPluginId);
   const selectedRecord=records.get(selectedPluginId);
+  const selectedUpdateSource=installer.state?.updateSources?.find(entry=>entry.id===selectedPluginId)?.source;
   function displayedVersion(plugin){
     const record=records.get(plugin.id);
     const current=record?.activeVersion??(plugin.registered===false?null:plugin.version);
@@ -145,14 +152,14 @@ export default function PluginManager({onReturn,plugins,safeMode,busy,toggle,plu
     position.trigger=e.currentTarget.closest('[data-plugin-id]')?.querySelector('.plugin-menu')??position.trigger;
     const actions=pluginActions(plugin,position.trigger);
     if(!actions.length)return;
-    setMenu({position,label:plugin.name,actions});
+    setMenu({position,label:accessibleName(plugin),actions});
   }
   function controls(plugin){
     return <div className="plugin-manager-controls">
-      <button className="toggle plugin-switch" type="button" role="switch" aria-label={plugin.name}
+      <button className="toggle plugin-switch" type="button" role="switch" aria-label={accessibleName(plugin)}
         aria-describedby={safeMode?'safe-mode-explanation':undefined}
         aria-checked={plugin.enabled} disabled={busy||plugin.registered===false} onClick={()=>toggle(plugin.id,!plugin.enabled)}><i/></button>
-      <button className="plugin-menu" type="button" title="插件操作" aria-label={plugin.name+'的操作'}
+      <button className="plugin-menu" type="button" title="插件操作" aria-label={accessibleName(plugin)+'的操作'}
         aria-haspopup="menu" disabled={busy||copying||!pluginActions(plugin).length} onClick={e=>pluginMenu(e,plugin)}>···</button>
     </div>;
   }
@@ -167,8 +174,11 @@ export default function PluginManager({onReturn,plugins,safeMode,busy,toggle,plu
     </header>
     {pluginChange&&<span className="manager-sr-only" role="status">{pluginChange.enabled?'正在启用插件':'正在停用插件'}</span>}
     <PluginInstaller installer={installer} plugins={visiblePlugins} beforeRestart={beforeRestart}
-      open={installOpen} onClose={()=>setInstallOpen(false)} taskId={taskId} selectTask={setTaskId} trigger={installTrigger}/>
-    {selectedPlugin?<PluginDetail plugin={selectedPlugin} record={selectedRecord} installer={installer} beforeRestart={beforeRestart} issue={issueFor(selectedPlugin)} controls={controls(selectedPlugin)} onMenu={e=>pluginMenu(e,selectedPlugin)}>
+      open={installOpen} onClose={()=>setInstallOpen(false)} taskId={taskId} selectTask={setTaskId}
+      trigger={installReturnTarget} fallbackTrigger={installTrigger} onRetryUpdate={id=>setSelectedPluginId(id)}/>
+    {selectedPlugin?<PluginDetail key={selectedPlugin.id} plugin={selectedPlugin} record={selectedRecord} installer={installer}
+      updateSource={selectedUpdateSource} updateBlocked={unfinished.length>0} onUpdateReady={openInstall}
+      beforeRestart={beforeRestart} issue={issueFor(selectedPlugin)} controls={controls(selectedPlugin)} onMenu={e=>pluginMenu(e,selectedPlugin)}>
       {upgradeNotice?.id===selectedPlugin.id&&<section className="plugin-detail-group"><p role="status">{upgradeNotice.message}</p>
         {upgradeNotice.backupId&&<button onClick={()=>window.backups.reveal(upgradeNotice.backupId).catch(()=>setError('无法定位升级前备份。'))}>在访达中显示升级前备份</button>}</section>}
     </PluginDetail>:<>
@@ -179,11 +189,11 @@ export default function PluginManager({onReturn,plugins,safeMode,busy,toggle,plu
       const issue=issueFor(plugin);
       const warningId=issue?'plugin-warning-'+plugin.id:undefined;
       return <article key={plugin.id} data-plugin-id={plugin.id} onContextMenu={e=>pluginMenu(e,plugin)}>
-        <button type="button" className="plugin-open" aria-label={'查看'+plugin.name+'详情'}
+        <button type="button" className="plugin-open" aria-label={'查看'+accessibleName(plugin)+'详情'}
           aria-describedby={warningId}
           ref={node=>{if(node)rows.current.set(plugin.id,node);else rows.current.delete(plugin.id);}}
           onClick={()=>setSelectedPluginId(plugin.id)}>
-          <PluginIdentity plugin={plugin} issue={issue} warningId={warningId} version={displayedVersion(plugin)}/>
+          <PluginIdentity plugin={plugin} issue={issue} warningId={warningId} version={displayedVersion(plugin)} showId={hasDuplicateName(plugin)}/>
         </button>
         {controls(plugin)}
       </article>;

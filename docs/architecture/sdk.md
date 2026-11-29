@@ -19,6 +19,12 @@
 
 ## 公共面与版本
 
+宿主 API 1.2 为独立插件添加 `webSession.use`。清单声明 HTTPS `origins` 与后台请求允许的 `origin`、`path`、`methods`。以 `/` 结尾的路径匹配其子路径，其余路径要求精确匹配。安装器显示声明的站点。
+
+- `ViewProps.webSession.open(url)` 在专用窗口打开受允许的网页。窗口标题显示当前站点，网页运行在独立分区内。`clear()` 关闭网页并清除本机分区数据。
+- `BackendContext.requestWebSession({url, method, body, requestedWith, referer})` 在同一分区读取文本。允许 GET 或声明的表单 POST，表单正文上限 64 KiB，响应正文上限 2 MiB。返回 `{status,contentType,body}`。重定向只返回状态，宿主不跟随。Cookie 与凭据不经过 IPC。
+- Web 会话能力由已启用插件的安装清单与活动调用确定。SDK 类型和安装版本范围见 [ViewProps 与 BackendContext](../../packages/sdk/src/index.ts)。原生会话边界见 [ADR-011](../adr/011-plugin-web-session.md)。
+
 Manifest 保留 id/version/hostApi/platforms/entrypoints/activationEvents/requestedCapabilities/dependencies/contributes。运行时贡献必须预先声明；无匹配贡献不能注册。范围采用标准 semver 解析，0.x breaking 提升 minor；插件包版本、Manifest schema、hostApi、RPC、服务、配置/状态与业务库版本分别演进。
 
 Manifest新增backgroundMode=on-demand/resident，默认on-demand；resident只表达应用运行期持续后台需求（例如提醒），必须记录用途。onAppStart只是激活触发，非保活承诺。纯UI插件只能持久化配置/导航；需要业务内容或持久草稿必须提供后台入口，不借宿主配置库存业务正文。

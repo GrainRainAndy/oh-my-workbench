@@ -52,3 +52,21 @@ npm run test:headless -- "/path/to/Oh My Workbench.app"
 - 宿主 `x1M837` 通过严格签名检查、104 项测试和六组无窗口回归。用正式发布资产和临时合成配置验证三个插件能在同一 ID 下读取已有的合成日程、快捷入口和待办。分别安排卸载并重开安装器后，同一 ID 恢复随包版本。
 - 作者仓库只导出 Git 中的指定源码、清单和测试，提交文件清单中没有数据库、备份或凭据。逐个展开三个发布包的目录，均只含构建的 UI/后台/迁移代码、样式、清单、完整性记录及版权文件。
 - 三个误发布的开发样例 Release 及其标签已下架，作者仓库当前只发布日程、快捷入口和待办。
+
+## 2026-11-29 更新来源与在线更新
+
+- `npm test` 通过 124/124，包含类型检查和插件导入边界。Release 检查使用固定响应，覆盖同仓库标签前缀隔离、最高兼容稳定版本、网络地址和重定向约束、DNS 失败及取消。
+- 安装器用实际 `.omwplugin` 和临时 SQLite，网络使用受控测试传输。验证了官方插件检查更新、摘要异常时拒绝下载结果、有效包进入待重启并重开注册表生效、直接资产的第三方来源绑定、带标签 Release 页面安装、本地摘要匹配、同 ID 换源、取消和回退恢复目标版本来源。用原生对话框测试适配器验证了来源确认和安装确认的顺序及取消。
+- `npm run package:mac -- --keep-previous` 成功，`release/macos-arm64-xyJWBr/Oh My Workbench.app` 通过 `codesign --verify --deep --strict`。`node tests/e2e/plugin-manager-headless.mjs` 在 1440 × 1000 浅色、660 × 460 深色和 390 × 760 跟随系统三种视口通过，覆盖更新入口、同名插件区分和换源预览。
+- 同一构建的 `npm run test:headless` 通过全部 7 组。包内 Electron Node 模式还用临时配置和受控 Release 响应调用真实安装器 IPC 处理代码，验证随包日程 1.0.0 的更新计划指向 1.1.0 实际包及其摘要。确认后版本保持 1.0.0，重开安装器并应用计划后加载 1.1.0，读取到升级前写入的合成日程。
+- 应用内真实 GitHub 测试受阻。沙箱内 DNS 解析失败，获准联网后 GitHub API、网站和资产域名均解析到非公网地址，未通过安装器既有公开地址校验。原生换源和安装对话框未执行。
+
+### GitHub 更新在代理 Fake-IP 下的复验
+
+- 已复现本机 GitHub 域名返回 IPv4 和 IPv6 基准测试网段地址，HTTPS 可达。对受控的 GitHub Release 和资产 CDN 支持对应地址，继续校验 TLS 证书及主机名。普通下载和非公开地址负例通过。`npm test` 通过 126/126，包含类型检查和插件导入边界。
+- [修复构建 j1AZZT](<../../../release/macos-arm64-j1AZZT/Oh My Workbench.app>) 通过严格签名检查和全部 7 组无窗口回归。源码 Node 和该包内 Electron Node 模式均使用临时配置查询真实 GitHub Release，在测试用随包版本 0.9.0 下找到、下载并核对线上日程 1.0.0 的 `.omwplugin` 摘要。真实安装器确认后进入待重启，重开安装存储并应用计划后读到活动版本 1.0.0，再查无更新。原生确认对话框未执行。
+
+### 日程 1.1.0 正式发布
+
+- `calendar-v1.1.0` 指向 `omw-plugins` 提交 `33e8bdc409fe91f27f51a56523454fa6e38394f9`。CI 的检查和发布任务均通过。公开 Release 包含安装包、变更说明、发布记录和 `SHA256SUMS`。[CI 记录](https://github.com/GrainRainAndy/omw-plugins/actions/runs/46200541542) · [正式安装包](https://github.com/GrainRainAndy/omw-plugins/releases/tag/calendar-v1.1.0)
+- 在 `j1AZZT` 和[悬停样式更新构建 6KtUC2](<../../../release/macos-arm64-6KtUC2/Oh My Workbench.app>) 中，用随包日程 1.0.0 检查更新并下载公开的 1.1.0 安装包，核对摘要 `233fad4546766c771f0559eea0e62cd06de1b39f4a9bca1c8e305ed7ef8275cc`。确认后重开临时安装存储并重新加载插件，原有合成日程可读，继续检查时无更高版本。`6KtUC2` 严格签名和全部 7 组无窗口回归通过。浅色与深色的插件列表和选择卡片均检查鼠标悬停、禁用和键盘焦点状态。
